@@ -33,6 +33,9 @@ Use different values per environment.
 
 ## SMTP
 
+Optional. Leave the SMTP credential variables empty to disable customer email notifications.
+If any SMTP credential is configured, all the following values are required:
+
 - `SMTP_HOST`
 - `SMTP_PORT`
 - `SMTP_USER`

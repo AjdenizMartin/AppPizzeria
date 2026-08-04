@@ -116,9 +116,11 @@ def validate_deployment_config() -> None:
         errors.append(f"CORS_ORIGINS must contain only explicit HTTPS origins in {APP_ENV}")
     if not ADMIN_EMAILS:
         errors.append("ADMIN_EMAILS must contain at least one administrator")
-    if not all([SMTP_HOST, SMTP_USER, SMTP_PASSWORD, SMTP_FROM_EMAIL]):
+    smtp_credentials = [SMTP_HOST, SMTP_USER, SMTP_PASSWORD]
+    smtp_enabled = any(smtp_credentials)
+    if smtp_enabled and not all([*smtp_credentials, SMTP_FROM_EMAIL]):
         errors.append(f"SMTP must be fully configured in {APP_ENV}")
-    if not SMTP_USE_TLS:
+    if smtp_enabled and not SMTP_USE_TLS:
         errors.append(f"SMTP_USE_TLS must be enabled in {APP_ENV}")
     if not PRODUCT_IMAGES_DIR_CONFIGURED:
         errors.append(

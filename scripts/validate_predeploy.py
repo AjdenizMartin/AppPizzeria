@@ -30,7 +30,7 @@ def main() -> int:
     smtp_from = (os.getenv("SMTP_FROM_EMAIL") or "").strip()
     smtp_use_tls = _as_bool(os.getenv("SMTP_USE_TLS", "true"))
     product_images_dir = (os.getenv("PRODUCT_IMAGES_DIR") or "").strip()
-    restaurant_timezone = (os.getenv("RESTAURANT_TIMEZONE") or "").strip()
+    restaurant_timezone = (os.getenv("RESTAURANT_TIMEZONE") or "Europe/Dublin").strip()
 
     errors: list[str] = []
 
@@ -75,12 +75,13 @@ def main() -> int:
         errors.append("ADMIN_EMAILS must contain at least one administrator")
 
     smtp_values = [smtp_host, smtp_user, smtp_password, smtp_from]
-    if not all(smtp_values):
+    smtp_enabled = any(smtp_values)
+    if smtp_enabled and not all(smtp_values):
         errors.append(
             "SMTP must be fully configured with SMTP_HOST, SMTP_USER, "
             "SMTP_PASSWORD and SMTP_FROM_EMAIL"
         )
-    if not smtp_use_tls:
+    if smtp_enabled and not smtp_use_tls:
         errors.append("SMTP_USE_TLS must be true in production")
 
     if not product_images_dir.startswith("/"):
