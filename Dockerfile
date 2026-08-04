@@ -15,7 +15,10 @@ ENV PORT=8000
 
 WORKDIR /app
 
-RUN useradd -m -u 10001 appuser
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends gosu && \
+    rm -rf /var/lib/apt/lists/* && \
+    useradd -m -u 10001 appuser
 
 COPY pyproject.toml README.md ./
 COPY app/ ./app/
@@ -33,8 +36,6 @@ COPY --from=frontend-builder /build/frontend-react/dist ./frontend-react/dist
 RUN mkdir -p /data/product-images && \
     chown -R appuser:appuser /app /data && \
     chmod -R u=rwX,go=rX /app /data
-
-USER appuser
 
 EXPOSE 8000
 CMD ["sh", "./scripts/start_production.sh"]
