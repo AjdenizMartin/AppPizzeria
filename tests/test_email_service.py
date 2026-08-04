@@ -66,3 +66,14 @@ def test_no_smtp_does_not_break_and_returns_false(db_session, monkeypatch):
         email_service.send_order_confirmation_email(db_session, order, payment_method="card")
         is False
     )
+
+
+def test_tracking_link_does_not_expose_customer_contact(db_session):
+    order = _build_order(db_session)
+    order.customer_email = "ana+delivery@example.com"
+
+    link = email_service._tracking_link(order)
+
+    assert f"orderId={order.id}" in link
+    assert "ana" not in link
+    assert "email=" not in link

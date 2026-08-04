@@ -51,8 +51,16 @@ class Order(Base):
     total_price = Column(Numeric(10, 2))
     created_at = Column(DateTime, nullable=False, default=utc_now)
     updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
-    items = relationship("OrderItem", back_populates="order")
-    print_jobs = relationship("PrintJob", back_populates="order")
+    items = relationship(
+        "OrderItem",
+        back_populates="order",
+        order_by="OrderItem.id.asc()",
+    )
+    print_jobs = relationship(
+        "PrintJob",
+        back_populates="order",
+        order_by="PrintJob.id.desc()",
+    )
     status_events = relationship(
         "OrderStatusEvent",
         back_populates="order",

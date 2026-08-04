@@ -1,8 +1,9 @@
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.config import ADMIN_EMAILS, APP_ENV
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.config import APP_ENV
+from app.core.security import create_access_token, hash_password, verify_and_update_password
 from app.database.models import User
 from app.schemas.user import TokenResponse, UserLogin, UserProfileUpdate, UserRead, UserRegister
 
@@ -21,7 +22,7 @@ def get_user_by_id(db: Session, user_id: int) -> User | None:
 
 
 def _first_user_should_be_admin(db: Session) -> bool:
-    if APP_ENV == "production":
+    if APP_ENV in {"staging", "production"}:
         return False
     user_count = db.scalar(select(func.count()).select_from(User)) or 0
     return user_count == 0
@@ -33,7 +34,7 @@ def register_user(db: Session, payload: UserRegister) -> User:
     if get_user_by_email(db, email) is not None:
         raise ValueError("A user with that email already exists")
 
-    is_admin = email in ADMIN_EMAILS or _first_user_should_be_admin(db)
+    is_admin = _first_user_should_be_admin(db)
 
     user = User(
         email=email,
@@ -46,9 +47,13 @@ def register_user(db: Session, payload: UserRegister) -> User:
         postal_code=payload.postal_code.strip() or None,
         phone=payload.phone.strip() or None,
     )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+    try:
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    except IntegrityError:
+        db.rollback()
+        raise ValueError("A user with that email already exists") from None
 
     return user
 
@@ -59,8 +64,12 @@ def authenticate_user(db: Session, payload: UserLogin) -> User | None:
     if user is None:
         return None
 
-    if not verify_password(payload.password, user.hashed_password):
+    verified, updated_hash = verify_and_update_password(payload.password, user.hashed_password)
+    if not verified:
         return None
+    if updated_hash:
+        user.hashed_password = updated_hash
+        db.commit()
 
     return user
 
@@ -82,11 +91,9 @@ def build_token_response(user: User) -> TokenResponse:
 
 
 def update_user_profile(db: Session, user: User, payload: UserProfileUpdate) -> User:
-    user.full_name = payload.full_name.strip() or None
-    user.address_line = payload.address_line.strip() or None
-    user.city = payload.city.strip() or None
-    user.postal_code = payload.postal_code.strip() or None
-    user.phone = payload.phone.strip() or None
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        if value is not None:
+            setattr(user, field, value.strip() or None)
     db.commit()
     db.refresh(user)
     return user
@@ -101,6 +108,12 @@ def update_user_role(db: Session, user_id: int, role: str) -> User | None:
     if user is None:
         return None
     normalized = role.strip().lower()
+    if user.role == "owner" and normalized != "owner":
+        owner_count = db.scalar(
+            select(func.count()).select_from(User).where(User.role == "owner")
+        ) or 0
+        if owner_count <= 1:
+            raise ValueError("The last owner cannot be demoted")
     user.role = normalized
     user.is_admin = normalized in {"owner", "manager", "staff"}
     db.commit()

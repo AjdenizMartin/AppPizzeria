@@ -83,6 +83,7 @@ def test_order_allowed_in_opening_window(client, db_session, admin_auth_headers)
 def test_service_closed_outside_window(db_session):
     settings = models.RestaurantSettings(id=1, restaurant_name='Pizzeria')
     db_session.merge(settings)
+    db_session.query(models.OpeningHour).filter_by(day_of_week=0).delete()
     db_session.commit()
     db_session.add(
         models.OpeningHour(
@@ -95,3 +96,41 @@ def test_service_closed_outside_window(db_session):
     db_session.commit()
     result = is_restaurant_open(db_session, now=datetime(2026, 5, 4, 12, 0))
     assert result['is_open'] is False
+
+
+def test_admin_rejects_invalid_or_incomplete_opening_hours(client, admin_auth_headers):
+    invalid_time = client.put(
+        '/admin/restaurant/opening-hours',
+        json=[
+            {'day_of_week': d, 'opens_at': '29:00', 'closes_at': '22:00', 'is_closed': False}
+            for d in range(7)
+        ],
+        headers=admin_auth_headers,
+    )
+    incomplete = client.put(
+        '/admin/restaurant/opening-hours',
+        json=[{'day_of_week': 0, 'opens_at': '10:00', 'closes_at': '22:00'}],
+        headers=admin_auth_headers,
+    )
+    assert invalid_time.status_code == 422
+    assert incomplete.status_code == 400
+
+
+def test_service_supports_previous_day_overnight_window(db_session):
+    db_session.query(models.OpeningHour).delete()
+    db_session.add_all(
+        [
+            models.OpeningHour(
+                day_of_week=day,
+                opens_at='18:00' if day == 0 else '10:00',
+                closes_at='02:00' if day == 0 else '22:00',
+                is_closed=day != 0,
+            )
+            for day in range(7)
+        ]
+    )
+    db_session.commit()
+
+    result = is_restaurant_open(db_session, now=datetime(2026, 5, 5, 1, 0))
+
+    assert result['is_open'] is True

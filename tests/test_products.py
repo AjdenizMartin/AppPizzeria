@@ -3,6 +3,7 @@ from io import BytesIO
 from sqlalchemy.orm import Session
 
 from app.database import models
+from app.services import file_service
 
 
 def test_get_products_returns_seeded_products(client, db_session: Session):
@@ -206,6 +207,30 @@ def test_upload_invalid_type_rejected(client, admin_auth_headers):
     assert response.status_code == 400
 
 
+def test_upload_rejects_mismatched_image_content(client, admin_auth_headers):
+    response = client.post(
+        "/admin/products",
+        data={"name": "Fake", "price": "10", "category": "Pizzas"},
+        files={"file": ("fake.png", BytesIO(b"not a png"), "image/png")},
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 400
+    assert "content" in response.json()["detail"].lower()
+
+
+def test_upload_rejects_mismatched_content_type_and_extension(client, admin_auth_headers):
+    png_header = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    response = client.post(
+        "/admin/products",
+        data={"name": "Fake MIME", "price": "10", "category": "Pizzas"},
+        files={"file": ("fake.png", BytesIO(png_header), "image/jpeg")},
+        headers=admin_auth_headers,
+    )
+
+    assert response.status_code == 400
+    assert "content type" in response.json()["detail"].lower()
+
+
 def test_upload_too_large_rejected(client, admin_auth_headers, monkeypatch):
     monkeypatch.setattr("app.services.file_service.MAX_PRODUCT_IMAGE_BYTES", 10)
     response = client.post(
@@ -306,3 +331,33 @@ def test_non_admin_cannot_archive_restore_product(client, admin_auth_headers):
     product_id = created.json()["id"]
     response = client.patch(f"/admin/products/{product_id}/archive", data={"archived": "true"})
     assert response.status_code == 401
+
+
+def test_create_product_rejects_empty_fields_and_non_positive_price(
+    client,
+    admin_auth_headers,
+):
+    empty_name = client.post(
+        "/admin/products",
+        data={"name": "   ", "price": "10", "category": "Pizzas"},
+        headers=admin_auth_headers,
+    )
+    invalid_price = client.post(
+        "/admin/products",
+        data={"name": "Pizza", "price": "0", "category": "Pizzas"},
+        headers=admin_auth_headers,
+    )
+    assert empty_name.status_code == 400
+    assert invalid_price.status_code == 400
+
+
+def test_delete_product_image_rejects_path_traversal(tmp_path, monkeypatch):
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    protected = tmp_path / "protected.txt"
+    protected.write_text("keep", encoding="utf-8")
+    monkeypatch.setattr(file_service, "PRODUCT_IMAGES_DIR", images_dir)
+
+    file_service.delete_product_image("/static/images/../protected.txt")
+
+    assert protected.read_text(encoding="utf-8") == "keep"

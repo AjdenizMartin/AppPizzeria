@@ -19,8 +19,12 @@ function toVisualStatus(status: string) {
 export function OrderTrackingPage() {
   const [searchParams] = useSearchParams();
   const [orderId, setOrderId] = useState(searchParams.get('orderId') || '');
-  const [email, setEmail] = useState(searchParams.get('email') || '');
-  const [phone, setPhone] = useState(searchParams.get('phone') || '');
+  const [email, setEmail] = useState(
+    sessionStorage.getItem('pizzeria_last_order_contact_email') || ''
+  );
+  const [phone, setPhone] = useState(
+    sessionStorage.getItem('pizzeria_last_order_contact_phone') || ''
+  );
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [order, setOrder] = useState<Order | null>(null);

@@ -22,13 +22,17 @@ COPY app/ ./app/
 COPY migrations/ ./migrations/
 COPY alembic.ini ./alembic.ini
 COPY print_agent/ ./print_agent/
+COPY scripts/bootstrap_admin.py ./scripts/bootstrap_admin.py
 COPY scripts/start_production.sh ./scripts/start_production.sh
+COPY scripts/validate_predeploy.py ./scripts/validate_predeploy.py
 
 RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir .
 
 COPY --from=frontend-builder /build/frontend-react/dist ./frontend-react/dist
 
-RUN chown -R appuser:appuser /app && chmod -R u=rwX,go=rX /app
+RUN mkdir -p /data/product-images && \
+    chown -R appuser:appuser /app /data && \
+    chmod -R u=rwX,go=rX /app /data
 
 USER appuser
 

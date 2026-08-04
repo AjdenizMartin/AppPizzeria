@@ -1,0 +1,88 @@
+INSTALACION DEL AGENTE DE IMPRESION - PIZZERIA APP
+===================================================
+
+Objetivo:
+Este ZIP instala un pequeno agente en el PC Windows del restaurante. El agente consulta la web
+por HTTPS, imprime los pedidos online y avisa al servidor cuando el ticket ya salio por la cola
+de impresion de Windows.
+
+Importante:
+- No borra ni cambia el menu de la web.
+- No toca el software de pedidos que ya usa el restaurante.
+- No abre puertos de entrada en el PC.
+- Necesita internet saliente HTTPS.
+- La clave real PRINT_AGENT_KEY no debe compartirse en chats ni documentos publicos.
+
+Pasos:
+
+1) Instalar Python
+   Ejecuta el instalador python-*-amd64.exe incluido en el ZIP.
+   Marca "Add python.exe to PATH" si el instalador lo muestra.
+
+2) Copiar el agente
+   Abre PowerShell en la carpeta del ZIP y ejecuta:
+
+   powershell -ExecutionPolicy Bypass -File .\install.ps1
+
+   Esto copia los archivos a:
+
+   C:\Pizzeria\print_agent
+
+3) Configurar
+   Edita:
+
+   C:\Pizzeria\print_agent\config.env
+
+   Cambia como minimo:
+
+   PRINT_AGENT_API_URL=https://pizzeria-web-production.up.railway.app
+   PRINT_AGENT_KEY=LA_CLAVE_REAL_DEL_BACKEND
+   PRINT_AGENT_PRINTER_NAME=Pizzeria Online
+   PRINT_AGENT_TICKET_TITLE=Pizzeria ilBasilico
+   PRINT_AGENT_TICKET_PHONE=TELEFONO_DEL_RESTAURANTE
+   PRINT_AGENT_TIMEZONE=Europe/Dublin
+
+   Comprueba tambien en Windows que Configuracion > Hora e idioma > Zona horaria esta ajustada a
+   Dublin. El agente usa la zona de Windows como respaldo si Python no encuentra su base horaria.
+
+   Para papel 80mm deja:
+
+   PRINT_AGENT_TICKET_WIDTH=42
+
+   Para papel 58mm usa:
+
+   PRINT_AGENT_TICKET_WIDTH=32
+
+4) Ver impresoras
+   En PowerShell:
+
+   Get-Printer | Select-Object Name
+
+   Si el restaurante ya tiene software local usando la impresora, no cambies su configuracion.
+   Lo ideal es crear una segunda cola logica de Windows, por ejemplo "Pizzeria Online", usando
+   la misma impresora fisica y driver.
+
+5) Prueba manual
+   Ejecuta:
+
+   C:\Pizzeria\print_agent\run_agent.bat
+
+   Crea o reimprime un pedido desde el panel admin de la web y confirma que sale el ticket.
+
+6) Arranque automatico
+   Cuando la prueba manual funcione, instala la tarea de Windows:
+
+   powershell -ExecutionPolicy Bypass -File C:\Pizzeria\print_agent\install_task.ps1
+
+7) Prueba de convivencia
+   Con el software actual del restaurante abierto, imprime:
+   - un pedido del software local
+   - un pedido online de Pizzeria App
+
+   Confirma orden de cola, acentos, ancho del ticket, corte de papel y que ningun programa bloquea
+   al otro. Si el software local usa USB/COM directamente y bloquea la impresora, hara falta
+   configurar spooling compartido del driver o usar una impresora separada para pedidos online.
+
+El agente guarda automaticamente en LOCALAPPDATA un pequeno registro de tickets enviados a la
+cola. No borres ese archivo mientras existan pedidos pendientes: permite confirmar un ticket tras
+un corte de internet sin imprimirlo por segunda vez.

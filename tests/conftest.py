@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.dependencies import get_db
+from app.database import models
 from app.database.database import Base
 from app.main import app
 from app.services import file_service
@@ -33,6 +34,21 @@ def db_session(tmp_path) -> Generator[Session, None, None]:
 
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()
+
+    # Most tests exercise ordering rather than opening-hours policy. Seed a
+    # deterministic all-day schedule so their result does not depend on the
+    # wall-clock time at which the suite runs. Opening-hours tests can still
+    # replace these rows through the public API.
+    db.add_all(
+        models.OpeningHour(
+            day_of_week=day,
+            opens_at="00:00",
+            closes_at="23:59",
+            is_closed=False,
+        )
+        for day in range(7)
+    )
+    db.commit()
 
     try:
         yield db

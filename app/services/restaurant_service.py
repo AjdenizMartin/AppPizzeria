@@ -1,8 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
+from app.core.config import RESTAURANT_TIMEZONE
 from app.database import models
 
 DEFAULTS = {
@@ -18,6 +20,16 @@ DEFAULTS = {
     "temporary_closed_message": "",
     "banner_text": "",
 }
+
+
+def get_restaurant_day_bounds(target_date: date) -> tuple[datetime, datetime]:
+    """Return the restaurant's local day as naive UTC values used by database columns."""
+    restaurant_tz = ZoneInfo(RESTAURANT_TIMEZONE)
+    start_local = datetime.combine(target_date, time.min, tzinfo=restaurant_tz)
+    end_local = start_local + timedelta(days=1)
+    start_utc = start_local.astimezone(timezone.utc).replace(tzinfo=None)
+    end_utc = end_local.astimezone(timezone.utc).replace(tzinfo=None)
+    return start_utc, end_utc
 
 
 def get_or_create_settings(db: Session) -> models.RestaurantSettings:
@@ -63,6 +75,9 @@ def list_opening_hours(db: Session) -> list[models.OpeningHour]:
 
 
 def replace_opening_hours(db: Session, *, payload: list[dict]) -> list[models.OpeningHour]:
+    days = [int(row["day_of_week"]) for row in payload]
+    if len(days) != 7 or set(days) != set(range(7)):
+        raise ValueError("Opening hours must contain each day of the week exactly once")
     db.query(models.OpeningHour).delete()
     db.add_all([models.OpeningHour(**row) for row in payload])
     db.commit()
@@ -83,13 +98,31 @@ def is_restaurant_open(db: Session, *, now: datetime | None = None) -> dict:
             "message": "Restaurant is not accepting orders",
             "next_opening_time": None,
         }
-    current = now or datetime.now()
+    current = now or datetime.now(ZoneInfo(RESTAURANT_TIMEZONE))
+    if current.tzinfo is not None:
+        current = current.astimezone(ZoneInfo(RESTAURANT_TIMEZONE))
     day = current.weekday()
     hm = current.strftime("%H:%M")
     rows = list_opening_hours(db)
     row = next((r for r in rows if r.day_of_week == day), None)
-    if row is None or row.is_closed:
-        return {"is_open": False, "message": "Closed now", "next_opening_time": None}
-    if row.opens_at <= hm <= row.closes_at:
+    previous_day = (day - 1) % 7
+    previous_row = next((r for r in rows if r.day_of_week == previous_day), None)
+    previous_overnight_open = bool(
+        previous_row
+        and not previous_row.is_closed
+        and previous_row.opens_at > previous_row.closes_at
+        and hm <= previous_row.closes_at
+    )
+    current_window_open = bool(
+        row
+        and not row.is_closed
+        and (
+            row.opens_at <= hm <= row.closes_at
+            if row.opens_at <= row.closes_at
+            else hm >= row.opens_at
+        )
+    )
+    if previous_overnight_open or current_window_open:
         return {"is_open": True, "message": "Open now", "next_opening_time": None}
-    return {"is_open": False, "message": "Closed now", "next_opening_time": f"{row.opens_at}"}
+    next_opening = row.opens_at if row and not row.is_closed and hm < row.opens_at else None
+    return {"is_open": False, "message": "Closed now", "next_opening_time": next_opening}

@@ -8,6 +8,7 @@ from app.core.dependencies import (
     get_optional_current_user,
     require_staff_or_manager_or_owner,
 )
+from app.core.limiter import limiter
 from app.core.observability import log_business_event
 from app.database.models import User
 from app.schemas.order import (
@@ -17,6 +18,7 @@ from app.schemas.order import (
     OrderCreateResponse,
     OrderStatusUpdate,
     OrderTrackingRead,
+    OrderTrackingRequest,
     PrintRequeueResponse,
 )
 from app.services.order_service import (
@@ -47,6 +49,7 @@ def _timeline_label(status: str) -> str:
 
 
 @router.post("/orders", response_model=OrderCreateResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("10/minute")
 def create_order_endpoint(
     request: Request,
     payload: OrderCreate,
@@ -71,6 +74,7 @@ def create_order_endpoint(
     response_model=CashCheckoutResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@limiter.limit("5/minute")
 def create_cash_checkout_order_endpoint(
     request: Request,
     payload: OrderCreate,
@@ -93,13 +97,12 @@ def create_cash_checkout_order_endpoint(
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@router.get("/orders/{order_id}/tracking", response_model=OrderTrackingRead)
-def get_order_tracking(
+def _get_tracking_response(
     order_id: int,
-    email: str | None = None,
-    phone: str | None = None,
-    db: Session = Depends(get_db),
-):
+    email: str | None,
+    phone: str | None,
+    db: Session,
+) -> dict:
     try:
         order = get_order_for_tracking(db, order_id=order_id, email=email, phone=phone)
         timeline = [
@@ -136,6 +139,17 @@ def get_order_tracking(
         raise HTTPException(status_code=404, detail="Order not found") from None
     except PermissionError:
         raise HTTPException(status_code=404, detail="Order not found") from None
+
+
+@router.post("/orders/{order_id}/tracking", response_model=OrderTrackingRead)
+@limiter.limit("30/minute")
+def post_order_tracking(
+    request: Request,
+    order_id: int,
+    payload: OrderTrackingRequest,
+    db: Session = Depends(get_db),
+):
+    return _get_tracking_response(order_id, str(payload.email or ""), payload.phone, db)
 
 
 @router.get("/admin/orders", response_model=list[OrderAdminRead])

@@ -3,17 +3,17 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 class UserRegister(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=6)
+    password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(default="", max_length=120)
     address_line: str = Field(default="", max_length=200)
-    city: str = Field(default="", max_length=120)
-    postal_code: str = Field(default="", max_length=40)
-    phone: str = Field(default="", max_length=40)
+    city: str = Field(default="", max_length=100)
+    postal_code: str = Field(default="", max_length=20)
+    phone: str = Field(default="", max_length=20)
 
 
 class UserLogin(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(min_length=1, max_length=128)
 
 
 class UserRead(BaseModel):
@@ -31,11 +31,11 @@ class UserRead(BaseModel):
 
 
 class UserProfileUpdate(BaseModel):
-    full_name: str = Field(default="", max_length=120)
-    address_line: str = Field(default="", max_length=200)
-    city: str = Field(default="", max_length=120)
-    postal_code: str = Field(default="", max_length=40)
-    phone: str = Field(default="", max_length=40)
+    full_name: str | None = Field(default=None, max_length=120)
+    address_line: str | None = Field(default=None, max_length=200)
+    city: str | None = Field(default=None, max_length=100)
+    postal_code: str | None = Field(default=None, max_length=20)
+    phone: str | None = Field(default=None, max_length=20)
 
 
 class UserRoleUpdate(BaseModel):

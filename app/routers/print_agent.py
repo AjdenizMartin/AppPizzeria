@@ -1,9 +1,11 @@
-from datetime import datetime, time, timedelta
+from datetime import timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import RESTAURANT_TIMEZONE
 from app.core.dependencies import get_db, require_print_agent
 from app.core.observability import log_business_event
 from app.database import models
@@ -19,14 +21,17 @@ from app.services.printing_service import (
     mark_print_job_failed,
     pull_next_print_job,
 )
+from app.services.restaurant_service import get_restaurant_day_bounds
 
 router = APIRouter(prefix="/print-agent", tags=["print-agent"])
 
 
 def _get_daily_order_number(db: Session, order: models.Order) -> int:
-    created_date = order.created_at.date()
-    start = datetime.combine(created_date, time.min, tzinfo=order.created_at.tzinfo)
-    end = start + timedelta(days=1)
+    created_at = order.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    created_date = created_at.astimezone(ZoneInfo(RESTAURANT_TIMEZONE)).date()
+    start, end = get_restaurant_day_bounds(created_date)
     stmt = select(func.count(models.Order.id)).where(
         models.Order.created_at >= start,
         models.Order.created_at < end,

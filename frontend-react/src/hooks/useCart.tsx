@@ -5,6 +5,32 @@ import type { CartItem, Product } from '../types';
 const CART_STORAGE_KEY = 'pizzeria_cart';
 const DELIVERY_FEE = 2.5;
 
+function loadStoredCart(): CartItem[] {
+  const stored = localStorage.getItem(CART_STORAGE_KEY);
+  if (!stored) return [];
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is CartItem => {
+      if (!item || typeof item !== 'object') return false;
+      const candidate = item as Partial<CartItem>;
+      return (
+        typeof candidate.id === 'number' &&
+        typeof candidate.name === 'string' &&
+        typeof candidate.price === 'number' &&
+        Number.isFinite(candidate.price) &&
+        typeof candidate.quantity === 'number' &&
+        Number.isInteger(candidate.quantity) &&
+        candidate.quantity > 0 &&
+        candidate.quantity <= 99
+      );
+    });
+  } catch {
+    localStorage.removeItem(CART_STORAGE_KEY);
+    return [];
+  }
+}
+
 type CartContextValue = {
   items: CartItem[];
   addItem: (product: Product, quantity?: number) => void;
@@ -22,10 +48,7 @@ type CartContextValue = {
 const CartContext = createContext<CartContextValue | null>(null);
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<CartItem[]>(() => {
-    const stored = localStorage.getItem(CART_STORAGE_KEY);
-    return stored ? JSON.parse(stored) : [];
-  });
+  const [items, setItems] = useState<CartItem[]>(loadStoredCart);
 
   useEffect(() => {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));

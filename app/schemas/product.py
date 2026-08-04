@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 class ProductBase(BaseModel):
@@ -12,12 +12,13 @@ class ProductBase(BaseModel):
     is_available: bool = True
     is_active: bool = True
 
+    @field_serializer("price")
+    def serialize_price(self, value: Decimal) -> float:
+        return float(value)
+
 
 class ProductRead(ProductBase):
-    model_config = ConfigDict(
-        from_attributes=True,
-        json_encoders={Decimal: lambda v: float(v)},
-    )
+    model_config = ConfigDict(from_attributes=True)
 
     id: int
 

@@ -8,6 +8,8 @@
 - [ ] Stripe test checkout confirmed
 - [ ] Stripe staging webhook confirmed (`checkout.session.completed`)
 - [ ] SMTP staging email delivered
+- [ ] Persistent `/data` volume retains an uploaded image after redeploy
+- [ ] Owner account created with `scripts/bootstrap_admin.py`
 - [ ] Print agent staging/prod-like device test passed
 - [ ] Admin flow test passed (status transitions + reprint)
 
@@ -17,6 +19,7 @@
 - [ ] DNS records in Cloudflare verified
 - [ ] SSL Full (strict) confirmed
 - [ ] Railway healthcheck passing before release
+- [ ] Automated PostgreSQL backup enabled and staging restore rehearsal passed
 - [ ] Rollback owner assigned
 - [ ] Go-live window and observers assigned
 
@@ -26,8 +29,10 @@
 - [ ] `alembic upgrade head` executed in production
 - [ ] `./scripts/smoke_railway.sh https://app.<your-domain>` passed
 - [ ] Stripe live webhook active and verified
+- [ ] Stripe refund workflow verified and understood by restaurant owner
 - [ ] Live email delivery verified
 - [ ] Physical print flow verified on restaurant host
+- [ ] Existing Windows POS and online agent printed concurrently without conflict
 
 ## D) Post-release (24-48h)
 

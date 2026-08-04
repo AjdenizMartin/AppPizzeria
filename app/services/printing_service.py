@@ -1,11 +1,12 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.config import PRINT_JOB_MAX_ATTEMPTS
+from app.core.config import PRINT_JOB_LOCK_TIMEOUT_SECONDS, PRINT_JOB_MAX_ATTEMPTS
 from app.database import models
 from app.services.order_status_event_service import add_status_event
+from app.services.restaurant_service import get_restaurant_day_bounds
 
 ACTIVE_PRINT_JOB_STATUSES = ("pending", "printing")
 
@@ -41,11 +42,11 @@ def list_recent_orders(
         stmt = stmt.where(models.Order.payment_method == payment_method.strip().lower())
 
     if date_from:
-        from_dt = datetime.combine(date_from, datetime.min.time())
+        from_dt, _ = get_restaurant_day_bounds(date_from)
         stmt = stmt.where(models.Order.created_at >= from_dt)
     if date_to:
-        to_dt = datetime.combine(date_to, datetime.max.time())
-        stmt = stmt.where(models.Order.created_at <= to_dt)
+        _, to_dt = get_restaurant_day_bounds(date_to)
+        stmt = stmt.where(models.Order.created_at < to_dt)
 
     normalized_search = (search or "").strip()
     if normalized_search:
@@ -133,6 +134,7 @@ def request_reprint(db: Session, order: models.Order) -> models.PrintJob:
 
 
 def pull_next_print_job(db: Session, *, agent_id: str) -> models.PrintJob | None:
+    recovered_stale_jobs = _recover_stale_print_jobs(db)
     stmt = (
         select(models.PrintJob)
         .options(
@@ -141,9 +143,12 @@ def pull_next_print_job(db: Session, *, agent_id: str) -> models.PrintJob | None
         .where(models.PrintJob.status == "pending")
         .order_by(models.PrintJob.id.asc())
         .limit(1)
+        .with_for_update(skip_locked=True)
     )
     job = db.scalar(stmt)
     if job is None:
+        if recovered_stale_jobs:
+            db.commit()
         return None
 
     job.status = "printing"
@@ -162,6 +167,52 @@ def pull_next_print_job(db: Session, *, agent_id: str) -> models.PrintJob | None
     db.commit()
     db.refresh(job)
     return job
+
+
+def _recover_stale_print_jobs(db: Session) -> bool:
+    timeout_seconds = max(30, PRINT_JOB_LOCK_TIMEOUT_SECONDS)
+    stale_before = utc_now() - timedelta(seconds=timeout_seconds)
+    stale_jobs = list(
+        db.scalars(
+            select(models.PrintJob)
+            .options(joinedload(models.PrintJob.order))
+            .where(
+                models.PrintJob.status == "printing",
+                models.PrintJob.updated_at < stale_before,
+            )
+            .with_for_update(skip_locked=True)
+        ).all()
+    )
+    for job in stale_jobs:
+        job.locked_by = None
+        job.updated_at = utc_now()
+        if job.attempt_count >= job.max_attempts:
+            job.status = "failed"
+            job.last_error = "Print agent lock timed out"
+            job.order.status = "failed"
+            add_status_event(
+                db,
+                order=job.order,
+                old_status="printing",
+                new_status="failed",
+                source="system",
+                note=f"job:{job.id} lock timeout",
+            )
+            continue
+
+        job.status = "pending"
+        job.order.status = "accepted"
+        add_status_event(
+            db,
+            order=job.order,
+            old_status="printing",
+            new_status="accepted",
+            source="system",
+            note=f"job:{job.id} lock timeout retry",
+        )
+    if stale_jobs:
+        db.flush()
+    return bool(stale_jobs)
 
 
 def mark_print_job_completed(db: Session, *, job_id: int, agent_id: str) -> models.PrintJob:

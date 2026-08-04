@@ -1,3 +1,4 @@
+import secrets
 from collections.abc import Generator
 
 from fastapi import Depends, Header, HTTPException, status
@@ -40,7 +41,15 @@ def get_current_user(
             detail="Invalid authentication token",
         )
 
-    user = get_user_by_id(db, int(user_id))
+    try:
+        normalized_user_id = int(user_id)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token",
+        ) from None
+
+    user = get_user_by_id(db, normalized_user_id)
 
     if user is None:
         raise HTTPException(
@@ -67,7 +76,15 @@ def get_optional_current_user(
             detail="Invalid authentication token",
         )
 
-    user = get_user_by_id(db, int(user_id))
+    try:
+        normalized_user_id = int(user_id)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token",
+        ) from None
+
+    user = get_user_by_id(db, normalized_user_id)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -79,9 +96,10 @@ def get_optional_current_user(
 
 def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
     role = (current_user.role or "").lower()
-    if current_user.is_admin and role not in {"owner", "manager", "staff"}:
+    if current_user.is_admin and role == "":
         current_user.role = "owner"
-    if not current_user.is_admin and role not in {"owner", "manager", "staff"}:
+        return current_user
+    if role not in {"owner", "manager", "staff"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin access required",
@@ -126,7 +144,7 @@ def require_print_agent(
             detail="PRINT_AGENT_KEY is not configured on the server",
         )
 
-    if x_print_agent_key != PRINT_AGENT_KEY:
+    if not x_print_agent_key or not secrets.compare_digest(x_print_agent_key, PRINT_AGENT_KEY):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid print agent credentials",

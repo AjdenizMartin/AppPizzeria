@@ -94,8 +94,8 @@ export function CheckoutPage() {
     if (fulfillmentMethod === 'delivery' && !trimmed.deliveryPostalCode) {
       nextFieldErrors.deliveryPostalCode = 'Postal code is required.';
     }
-    if (trimmed.customerPhone && trimmed.customerPhone.length < 3) {
-      nextFieldErrors.customerPhone = 'Phone must have at least 3 characters.';
+    if (trimmed.customerPhone && trimmed.customerPhone.length < 6) {
+      nextFieldErrors.customerPhone = 'Phone must have at least 6 characters.';
     }
     if (trimmed.deliveryCity && trimmed.deliveryCity.length < 2) {
       nextFieldErrors.deliveryCity = 'City must have at least 2 characters.';
@@ -129,16 +129,14 @@ export function CheckoutPage() {
 
       if (paymentMethod === 'cash') {
         const result = await orderService.createCashCheckout(orderPayload);
-        localStorage.setItem('pizzeria_last_order_contact_email', customerEmail.trim());
-        localStorage.setItem('pizzeria_last_order_contact_phone', customerPhone.trim());
+        sessionStorage.setItem('pizzeria_last_order_contact_email', customerEmail.trim());
+        sessionStorage.setItem('pizzeria_last_order_contact_phone', customerPhone.trim());
         clearCart();
-        navigate(
-          `/order-confirmation/${result.order_id}?method=cash&email=${encodeURIComponent(customerEmail.trim())}&phone=${encodeURIComponent(customerPhone.trim())}`
-        );
+        navigate(`/order-confirmation/${result.order_id}?method=cash`);
       } else {
         const order = await orderService.create(orderPayload);
-        localStorage.setItem('pizzeria_last_order_contact_email', customerEmail.trim());
-        localStorage.setItem('pizzeria_last_order_contact_phone', customerPhone.trim());
+        sessionStorage.setItem('pizzeria_last_order_contact_email', customerEmail.trim());
+        sessionStorage.setItem('pizzeria_last_order_contact_phone', customerPhone.trim());
         const { url } = await orderService.createCheckoutSession(order.order_id);
         localStorage.setItem('pizzeria_pending_order_id', String(order.order_id));
         window.location.href = url;

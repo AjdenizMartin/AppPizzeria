@@ -21,9 +21,11 @@ For each environment:
 
 1. Create app service from this repository (Dockerfile build).
 2. Add PostgreSQL service.
-3. Set environment variables (see `.env.production.example` and `ops/deploy/required_env.md`).
-4. Keep `AUTO_CREATE_TABLES=false`.
-5. Confirm healthcheck path is `/health`.
+3. Add a persistent volume mounted at `/data`.
+4. Set `PRODUCT_IMAGES_DIR=/data/product-images`.
+5. Set environment variables (see `.env.production.example` and `ops/deploy/required_env.md`).
+6. Keep `AUTO_CREATE_TABLES=false`.
+7. Confirm healthcheck path is `/health`.
 
 ## 3) Database Migration Policy
 
@@ -46,6 +48,21 @@ alembic heads
 ```
 
 Expected: current revision matches latest head.
+
+## 3.1) Create the first owner safely
+
+Public registration never grants administrative permissions in staging or production. Run this
+once as a Railway one-off command after migrations, using an email included in `ADMIN_EMAILS`:
+
+```bash
+BOOTSTRAP_ADMIN_EMAIL=owner@example.com \
+BOOTSTRAP_ADMIN_PASSWORD='<temporary-strong-password>' \
+python scripts/bootstrap_admin.py
+```
+
+Remove `BOOTSTRAP_ADMIN_PASSWORD` from Railway immediately if it was stored as a temporary
+variable. The owner can create customer accounts normally and assign staff roles from the admin
+panel.
 
 ## 4) Domain and Network (Cloudflare)
 
@@ -77,6 +94,9 @@ Stripe:
   - `https://staging.<your-domain>/stripe/webhook`
   - `https://app.<your-domain>/stripe/webhook`
 - event: `checkout.session.completed`
+- For a paid card order, issue the refund in Stripe Dashboard before marking the order as
+  `cancelled` in the admin panel. The panel shows an explicit confirmation because status changes
+  do not initiate refunds automatically.
 
 Email (SMTP):
 

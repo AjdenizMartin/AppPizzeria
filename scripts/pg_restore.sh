@@ -7,6 +7,11 @@ if [[ -z "${DATABASE_URL:-}" ]]; then
   exit 1
 fi
 
+if ! command -v pg_restore >/dev/null 2>&1; then
+  echo "PostgreSQL client tool pg_restore is required"
+  exit 1
+fi
+
 DUMP_FILE="${1:-}"
 
 if [[ -z "$DUMP_FILE" ]]; then
@@ -20,6 +25,14 @@ if [[ ! -f "$DUMP_FILE" ]]; then
 fi
 
 echo "Restoring backup from: $DUMP_FILE"
-pg_restore --clean --if-exists --no-owner --no-privileges --dbname="$DATABASE_URL" "$DUMP_FILE"
+pg_restore --list "$DUMP_FILE" >/dev/null
+pg_restore \
+  --clean \
+  --if-exists \
+  --exit-on-error \
+  --no-owner \
+  --no-privileges \
+  --dbname="$DATABASE_URL" \
+  "$DUMP_FILE"
 
 echo "Restore completed."

@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timezone
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import and_, func, select
@@ -6,23 +6,18 @@ from sqlalchemy.orm import Session
 
 from app.database import models
 from app.schemas.report import SalesReportResponse, TopProductSold
+from app.services.restaurant_service import get_restaurant_day_bounds
 
 REVENUE_STATUSES = {"paid", "accepted", "printing", "printed", "ready", "delivered"}
 
 
-def _day_bounds(target_date: date) -> tuple[datetime, datetime]:
-    start = datetime.combine(target_date, time.min).replace(tzinfo=timezone.utc)
-    end = datetime.combine(target_date, time.max).replace(tzinfo=timezone.utc)
-    return start, end
-
-
 def get_daily_sales_report(db: Session, *, target_date: date) -> SalesReportResponse:
-    start_dt, end_dt = _day_bounds(target_date)
+    start_dt, end_dt = get_restaurant_day_bounds(target_date)
 
     day_orders = list(
         db.scalars(
             select(models.Order).where(
-                and_(models.Order.created_at >= start_dt, models.Order.created_at <= end_dt)
+                and_(models.Order.created_at >= start_dt, models.Order.created_at < end_dt)
             )
         ).all()
     )
@@ -72,7 +67,7 @@ def get_daily_sales_report(db: Session, *, target_date: date) -> SalesReportResp
         .where(
             and_(
                 models.Order.created_at >= start_dt,
-                models.Order.created_at <= end_dt,
+                models.Order.created_at < end_dt,
                 models.Order.status.in_(REVENUE_STATUSES),
             )
         )

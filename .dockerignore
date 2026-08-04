@@ -11,10 +11,13 @@ frontend-react/dist
 tests
 ops
 scripts/*
+!scripts/bootstrap_admin.py
 !scripts/start_production.sh
+!scripts/validate_predeploy.py
 .vscode
 .env
 .env.*
+frontend-react/.env*
 !/.env.example
 !/.env.production.example
 pizzeria.db

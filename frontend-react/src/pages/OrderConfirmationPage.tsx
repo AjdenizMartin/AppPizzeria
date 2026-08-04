@@ -13,10 +13,8 @@ export function OrderConfirmationPage() {
   const [error, setError] = useState('');
   const [restaurantName, setRestaurantName] = useState('Pizzeria');
 
-  const email =
-    searchParams.get('email') || localStorage.getItem('pizzeria_last_order_contact_email') || '';
-  const phone =
-    searchParams.get('phone') || localStorage.getItem('pizzeria_last_order_contact_phone') || '';
+  const email = sessionStorage.getItem('pizzeria_last_order_contact_email') || '';
+  const phone = sessionStorage.getItem('pizzeria_last_order_contact_phone') || '';
 
   useEffect(() => {
     restaurantService.getPublicSettings().then((s) => setRestaurantName(s.restaurant_name)).catch(() => {});
@@ -68,9 +66,7 @@ export function OrderConfirmationPage() {
           </p>
           <button
             onClick={() =>
-              navigate(
-                `/order-tracking?orderId=${order.id}&email=${encodeURIComponent(email)}&phone=${encodeURIComponent(phone)}`
-              )
+              navigate(`/order-tracking?orderId=${order.id}`)
             }
             className="bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white px-4 py-2 rounded-lg"
           >

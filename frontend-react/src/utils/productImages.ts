@@ -1,9 +1,9 @@
-import pizzaPlaceholder from '../assets/placeholders/pizza-placeholder.png';
-import gourmetPizzaPlaceholder from '../assets/placeholders/gourmet-pizza-placeholder.png';
-import burgerPlaceholder from '../assets/placeholders/burger-placeholder.png';
-import mealDealPlaceholder from '../assets/placeholders/meal-deal-placeholder.png';
-import saucesPlaceholder from '../assets/placeholders/sauces-placeholder.png';
-import dessertPlaceholder from '../assets/placeholders/dessert-placeholder.png';
+import pizzaPlaceholder from '../assets/placeholders/pizza-placeholder.webp';
+import gourmetPizzaPlaceholder from '../assets/placeholders/gourmet-pizza-placeholder.webp';
+import burgerPlaceholder from '../assets/placeholders/burger-placeholder.webp';
+import mealDealPlaceholder from '../assets/placeholders/meal-deal-placeholder.webp';
+import saucesPlaceholder from '../assets/placeholders/sauces-placeholder.webp';
+import dessertPlaceholder from '../assets/placeholders/dessert-placeholder.webp';
 import { buildCategoryPlaceholderImage } from './categoryPlaceholders';
 
 export function getPlaceholderForCategory(category?: string | null): string {
