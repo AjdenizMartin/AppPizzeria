@@ -83,6 +83,16 @@ def test_valid_production_configuration_is_accepted(monkeypatch):
     config_module.validate_production_config()
 
 
+def test_production_accepts_email_notifications_disabled(monkeypatch):
+    _set_valid_production_config(monkeypatch)
+    monkeypatch.setattr(config_module, "SMTP_HOST", "")
+    monkeypatch.setattr(config_module, "SMTP_USER", "")
+    monkeypatch.setattr(config_module, "SMTP_PASSWORD", "")
+    monkeypatch.setattr(config_module, "SMTP_FROM_EMAIL", "no-reply@pizzeria.local")
+
+    config_module.validate_production_config()
+
+
 def test_production_requires_https_strong_print_key_admin_and_smtp(monkeypatch):
     _set_valid_production_config(monkeypatch)
     monkeypatch.setattr(config_module, "FRONTEND_BASE_URL", "http://app.example.com")
