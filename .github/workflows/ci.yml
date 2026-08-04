@@ -45,10 +45,11 @@ jobs:
           FRONTEND_BASE_URL: https://example.com
           CORS_ORIGINS: https://example.com
           SECRET_KEY: test-secret-key-that-is-not-default
-          STRIPE_KEY: sk_test_dummy
+          STRIPE_KEY: sk_live_dummy
           STRIPE_WEBHOOK_SECRET: whsec_test_dummy
-          PRINT_AGENT_KEY: test-print-key
+          PRINT_AGENT_KEY: ci-print-agent-key-at-least-32-characters
           ADMIN_EMAILS: owner@example.com
+          PRODUCT_IMAGES_DIR: /data/product-images
         run: python scripts/validate_predeploy.py
 
       - name: Smoke API locally

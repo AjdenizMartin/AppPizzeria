@@ -21,6 +21,7 @@ export function ProductCard({ product, onImageError }: ProductCardProps) {
       <ProductImage
         src={product.image_url}
         alt={product.name}
+        name={product.name}
         category={product.category}
         className="w-full h-40 object-cover"
         onImageError={onImageError}
