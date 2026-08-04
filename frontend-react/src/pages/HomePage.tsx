@@ -8,6 +8,7 @@ import { PizzaSizeModal } from '../components/PizzaSizeModal';
 import { CategoryFilter } from '../components/CategoryFilter';
 import { restaurantService } from '../services/api';
 import type { Product, RestaurantSettings } from '../types';
+import pizzeriaWoodOvenHero from '../assets/pizzeria-wood-oven-hero.jpg';
 import {
   buildPublicMenuItems,
   menuItemMatchesQuery,
@@ -92,8 +93,9 @@ export function HomePage({ onImageError }: HomePageProps) {
       <section className="rounded-2xl overflow-hidden shadow-lg border border-[#e6d9c7] dark:border-slate-700 bg-[#fdfaf5] dark:bg-slate-900">
         <div className="relative min-h-[220px] md:min-h-[300px]">
           <img
-            src="/static/images/peperonni.jpg"
-            alt="Pizzeria cover"
+            src={pizzeriaWoodOvenHero}
+            alt=""
+            aria-hidden="true"
             className="absolute inset-0 h-full w-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent" />
