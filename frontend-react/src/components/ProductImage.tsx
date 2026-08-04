@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import type { SyntheticEvent } from 'react';
 import { buildApiUrl } from '../services/api';
-import { getPlaceholderForCategory } from '../utils/productImages';
+import { getDefaultProductImage } from '../utils/productImages';
 
 type ProductImageProps = {
   src?: string | null;
   alt: string;
+  name?: string | null;
   category?: string | null;
   className?: string;
   loading?: 'eager' | 'lazy';
@@ -15,12 +16,13 @@ type ProductImageProps = {
 export function ProductImage({
   src,
   alt,
+  name,
   category,
   className,
   loading = 'lazy',
   onImageError,
 }: ProductImageProps) {
-  const fallbackSrc = getPlaceholderForCategory(category);
+  const fallbackSrc = getDefaultProductImage(name ?? alt, category);
   const productSrc = src ? buildApiUrl(src) : null;
   const [failedProductSrc, setFailedProductSrc] = useState<string | null>(null);
   const imageSrc =

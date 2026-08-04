@@ -16,6 +16,7 @@ export function PizzaGroupCard({ group, onAdd, onImageError }: PizzaGroupCardPro
       <ProductImage
         src={displayProduct.image_url}
         alt={group.name}
+        name={group.name}
         category={group.category}
         className="w-full h-40 object-cover"
         onImageError={onImageError}

@@ -43,6 +43,7 @@ export function PizzaSizeModal({ group, open, onClose, onAddToCart }: PizzaSizeM
           <ProductImage
             src={group.displayProduct.image_url}
             alt={group.name}
+            name={group.name}
             category={group.category}
             className="h-48 w-full object-cover"
             loading="eager"
