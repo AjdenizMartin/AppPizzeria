@@ -17,9 +17,11 @@ from app.core.config import (
     DATABASE_URL,
     ERROR_RATE_ALERT_THRESHOLD,
     FRONTEND_DIR,
+    MANAGED_DEPLOYMENT,
     PRINT_FAILURE_ALERT_THRESHOLD,
+    PRODUCT_IMAGES_DIR,
     STATIC_DIR,
-    validate_production_config,
+    validate_deployment_config,
 )
 from app.core.dependencies import get_current_admin
 from app.core.limiter import limiter
@@ -70,9 +72,11 @@ def _build_operational_alerts() -> tuple[list[str], dict[str, float]]:
 
 
 def _validate_startup_configuration() -> None:
-    if APP_ENV == "production" and AUTO_CREATE_TABLES:
-        raise RuntimeError("Unsafe configuration: AUTO_CREATE_TABLES must be false in production")
-    validate_production_config()
+    if MANAGED_DEPLOYMENT and APP_ENV not in {"staging", "production"}:
+        raise RuntimeError("Unsafe managed deployment: APP_ENV is not explicitly configured")
+    if APP_ENV in {"staging", "production"} and AUTO_CREATE_TABLES:
+        raise RuntimeError(f"Unsafe configuration: AUTO_CREATE_TABLES must be false in {APP_ENV}")
+    validate_deployment_config()
 
 
 _validate_startup_configuration()
@@ -89,7 +93,13 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Pizzeria API", lifespan=lifespan)
+app = FastAPI(
+    title="Pizzeria API",
+    lifespan=lifespan,
+    docs_url=None if APP_ENV == "production" else "/docs",
+    redoc_url=None if APP_ENV == "production" else "/redoc",
+    openapi_url=None if APP_ENV == "production" else "/openapi.json",
+)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -102,6 +112,12 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+PRODUCT_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+app.mount(
+    "/static/images",
+    StaticFiles(directory=PRODUCT_IMAGES_DIR),
+    name="product-images",
+)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
@@ -163,6 +179,8 @@ async def request_observability_middleware(request: Request, call_next):
         "form-action 'self' https://checkout.stripe.com; "
         "frame-ancestors 'none'"
     )
+    if APP_ENV == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
 

@@ -1,12 +1,10 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field, field_serializer
 
 
 class RestaurantSettingsPublic(BaseModel):
-    model_config = ConfigDict(json_encoders={Decimal: lambda v: float(v)})
-
     restaurant_name: str
     public_phone: str
     whatsapp_number: str
@@ -18,6 +16,10 @@ class RestaurantSettingsPublic(BaseModel):
     temporary_closed_message: str | None = None
     banner_text: str | None = None
 
+    @field_serializer("delivery_fee", "minimum_order_amount")
+    def serialize_money(self, value: Decimal) -> float:
+        return float(value)
+
 
 class RestaurantSettingsAdminRead(RestaurantSettingsPublic):
     address: str
@@ -25,12 +27,14 @@ class RestaurantSettingsAdminRead(RestaurantSettingsPublic):
 
 
 class RestaurantSettingsUpdate(BaseModel):
-    restaurant_name: str = Field(min_length=1, max_length=200)
-    public_phone: str = Field(default="", max_length=50)
-    whatsapp_number: str = Field(default="", max_length=50)
-    address: str = Field(default="", max_length=500)
-    delivery_fee: Decimal = Field(ge=0)
-    minimum_order_amount: Decimal = Field(ge=0)
-    estimated_delivery_minutes: int = Field(ge=1, le=240)
-    is_accepting_orders: bool
-    banner_text: str = Field(default="", max_length=500)
+    restaurant_name: str | None = Field(default=None, min_length=1, max_length=200)
+    public_phone: str | None = Field(default=None, max_length=50)
+    whatsapp_number: str | None = Field(default=None, max_length=50)
+    address: str | None = Field(default=None, max_length=500)
+    delivery_fee: Decimal | None = Field(default=None, ge=0)
+    minimum_order_amount: Decimal | None = Field(default=None, ge=0)
+    estimated_delivery_minutes: int | None = Field(default=None, ge=1, le=240)
+    is_accepting_orders: bool | None = None
+    temporary_closed: bool | None = None
+    temporary_closed_message: str | None = Field(default=None, max_length=500)
+    banner_text: str | None = Field(default=None, max_length=500)

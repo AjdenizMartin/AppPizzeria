@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_serializer
 
 OrderStatusInput = Literal[
     "created",
@@ -21,15 +21,15 @@ PrintJobStatusInput = Literal["pending", "printing", "printed", "failed"]
 
 class OrderItemCreate(BaseModel):
     product_id: int
-    quantity: int = Field(default=1, ge=1)
+    quantity: int = Field(default=1, ge=1, le=99)
     extras: str = Field(default="", max_length=500)
 
 
 class OrderCreate(BaseModel):
-    items: list[OrderItemCreate]
+    items: list[OrderItemCreate] = Field(min_length=1, max_length=100)
     customer_name: str = Field(min_length=1, max_length=200)
-    customer_email: str = Field(min_length=3, max_length=255)
-    customer_phone: str = Field(min_length=3, max_length=30)
+    customer_email: EmailStr
+    customer_phone: str = Field(min_length=6, max_length=30)
     fulfillment_method: Literal["delivery", "collection"] = "delivery"
     delivery_address: str = Field(default="", max_length=500)
     delivery_city: str = Field(default="", max_length=100)
@@ -55,11 +55,13 @@ class OrderStatusUpdate(BaseModel):
     status: OrderStatusInput
 
 
+class OrderTrackingRequest(BaseModel):
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, min_length=6, max_length=30)
+
+
 class OrderItemRead(BaseModel):
-    model_config = ConfigDict(
-        from_attributes=True,
-        json_encoders={Decimal: lambda v: float(v)},
-    )
+    model_config = ConfigDict(from_attributes=True)
 
     id: int
     product_id: int
@@ -67,6 +69,10 @@ class OrderItemRead(BaseModel):
     quantity: int
     price: Decimal
     extras: str | None = None
+
+    @field_serializer("price")
+    def serialize_price(self, value: Decimal) -> float:
+        return float(value)
 
 
 class PrintJobRead(BaseModel):
@@ -102,10 +108,7 @@ class OrderStatusTimelineEventRead(BaseModel):
 
 
 class OrderAdminRead(BaseModel):
-    model_config = ConfigDict(
-        from_attributes=True,
-        json_encoders={Decimal: lambda v: float(v)},
-    )
+    model_config = ConfigDict(from_attributes=True)
 
     id: int
     status: str
@@ -124,14 +127,15 @@ class OrderAdminRead(BaseModel):
     updated_at: datetime
     items: list[OrderItemRead]
     print_jobs: list[PrintJobRead]
-    status_events: list[OrderStatusEventRead] = []
+    status_events: list[OrderStatusEventRead] = Field(default_factory=list)
+
+    @field_serializer("delivery_fee", "total_price")
+    def serialize_money(self, value: Decimal) -> float:
+        return float(value)
 
 
 class OrderTrackingRead(BaseModel):
-    model_config = ConfigDict(
-        from_attributes=True,
-        json_encoders={Decimal: lambda v: float(v)},
-    )
+    model_config = ConfigDict(from_attributes=True)
 
     id: int
     status: str
@@ -150,7 +154,11 @@ class OrderTrackingRead(BaseModel):
     updated_at: datetime
     items: list[OrderItemRead]
     print_jobs: list[PrintJobRead]
-    status_events: list[OrderStatusTimelineEventRead] = []
+    status_events: list[OrderStatusTimelineEventRead] = Field(default_factory=list)
+
+    @field_serializer("delivery_fee", "total_price")
+    def serialize_money(self, value: Decimal) -> float:
+        return float(value)
 
 
 class PrintRequeueResponse(BaseModel):

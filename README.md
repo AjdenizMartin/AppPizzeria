@@ -30,6 +30,7 @@ FRONTEND_BASE_URL=http://127.0.0.1:5173
 ACCESS_TOKEN_EXPIRE_MINUTES=120
 PRINT_AGENT_KEY=shared_secret_for_printer_agent
 PRINT_JOB_MAX_ATTEMPTS=3
+PRINT_JOB_LOCK_TIMEOUT_SECONDS=120
 CORS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
 ```
 
@@ -179,6 +180,7 @@ SMTP_USER=...
 SMTP_PASSWORD=...
 SMTP_FROM_EMAIL=orders@tudominio.com
 SMTP_USE_TLS=true
+PRODUCT_IMAGES_DIR=/data/product-images
 ```
 
 Checklist predeploy:
@@ -186,37 +188,57 @@ Checklist predeploy:
 ```bash
 APP_ENV=production \
 AUTO_CREATE_TABLES=false \
+RESTAURANT_TIMEZONE=Europe/Dublin \
 DATABASE_URL=postgresql://user:pass@localhost:5432/pizzeria_test \
 FRONTEND_BASE_URL=https://example.com \
 CORS_ORIGINS=https://example.com \
 SECRET_KEY=test-secret-key-that-is-not-default \
-STRIPE_KEY=sk_test_dummy \
+STRIPE_KEY=sk_live_dummy \
 STRIPE_WEBHOOK_SECRET=whsec_test_dummy \
-PRINT_AGENT_KEY=test-print-key \
+PRINT_AGENT_KEY=test-print-key-at-least-32-characters \
 ADMIN_EMAILS=owner@example.com \
+SMTP_HOST=smtp.example.com \
+SMTP_USER=owner@example.com \
+SMTP_PASSWORD=test-password \
+SMTP_FROM_EMAIL=orders@example.com \
+SMTP_USE_TLS=true \
+PRODUCT_IMAGES_DIR=/data/product-images \
 .venv/bin/python scripts/validate_predeploy.py
 ```
 
 Railway:
 
 1. Crear servicio backend y vincular PostgreSQL en Railway.
-2. Configurar variables con referencia en `.env.production.example`.
-3. Build command (si lo usas manual): `pip install .`
-4. Start command recomendado: `sh ./scripts/start_production.sh`
-5. El script ejecuta:
+2. Crear un volumen persistente montado en `/data` para las imágenes subidas.
+3. Configurar variables con referencia en `.env.production.example`.
+4. Build command (si lo usas manual): `pip install .`
+5. Start command recomendado: `sh ./scripts/start_production.sh`
+6. El script ejecuta:
+   - validación estricta de variables y almacenamiento persistente
    - `alembic upgrade head`
    - `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-6. Stripe webhook (produccion):
+7. Stripe webhook (produccion):
    - URL: `https://app.tudominio.com/stripe/webhook`
    - Evento: `checkout.session.completed`
-7. Frontend React se sirve desde `frontend-react/dist` cuando existe build en la imagen.
-8. Healthcheck rápido:
+8. Frontend React se sirve desde `frontend-react/dist` cuando existe build en la imagen.
+9. Healthcheck rápido:
    - `GET /health` debe responder `{"status":"healthy"}`
-9. Smoke de checkout:
+10. Smoke de checkout:
    - crear pedido
    - crear checkout session
    - simular/recibir webhook
    - verificar pedido `accepted` y print job `pending`
+
+Alta inicial segura del propietario (una sola vez, después de las migraciones):
+
+```bash
+BOOTSTRAP_ADMIN_EMAIL=owner@tudominio.com \
+BOOTSTRAP_ADMIN_PASSWORD='<password-temporal-segura>' \
+python scripts/bootstrap_admin.py
+```
+
+El correo debe estar incluido en `ADMIN_EMAILS`. Elimina inmediatamente la variable temporal de
+contraseña; el registro público nunca concede permisos administrativos en staging o producción.
 
 Print agent en restaurante (local):
 
@@ -231,6 +253,10 @@ Print agent en restaurante (local):
    - pedido `accepted` -> `print_jobs` pending
    - agente hace `pull`/`complete`
    - pedido pasa a `printed`
+
+Para Windows y convivencia con el software de pedidos del local, sigue
+`ops/print_agent_installation.md`; se recomienda una segunda cola lógica apuntando a la misma
+impresora física.
 
 Backup / restore básico:
 

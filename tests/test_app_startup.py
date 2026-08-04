@@ -13,6 +13,15 @@ def test_security_headers_are_present(client):
     assert "Content-Security-Policy" in response.headers
 
 
+def test_hsts_is_only_enabled_in_production(client, monkeypatch):
+    import app.main as main_module
+
+    monkeypatch.setattr(main_module, "APP_ENV", "production")
+    response = client.get("/health")
+
+    assert response.headers["Strict-Transport-Security"].startswith("max-age=31536000")
+
+
 def test_cors_allows_configured_origin(client):
     response = client.options(
         "/health",

@@ -3,15 +3,22 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_db
+from app.core.limiter import limiter
 from app.core.observability import log_business_event
 from app.schemas.payment import CheckoutRequest, CheckoutResponse
 from app.services.order_service import mark_order_paid_after_checkout
-from app.services.stripe_service import construct_webhook_event, create_checkout_for_order
+from app.services.stripe_service import (
+    construct_webhook_event,
+    create_checkout_for_order,
+    validate_completed_checkout_session,
+)
 
 router = APIRouter(tags=["payments"])
+MAX_STRIPE_WEBHOOK_BYTES = 256 * 1024
 
 
 @router.post("/create-checkout-session", response_model=CheckoutResponse)
+@limiter.limit("10/minute")
 def checkout(payload: CheckoutRequest, request: Request, db: Session = Depends(get_db)):
     try:
         url = create_checkout_for_order(db, order_id=payload.order_id)
@@ -50,6 +57,8 @@ async def stripe_webhook(
     db: Session = Depends(get_db),
 ):
     payload = await request.body()
+    if len(payload) > MAX_STRIPE_WEBHOOK_BYTES:
+        raise HTTPException(status_code=413, detail="Stripe webhook payload is too large")
 
     try:
         event = construct_webhook_event(payload, stripe_signature)
@@ -67,18 +76,11 @@ async def stripe_webhook(
         return {"ok": True, "ignored": True}
 
     session_object = event.get("data", {}).get("object", {})
-    metadata = session_object.get("metadata", {}) or {}
-    order_id_raw = metadata.get("order_id")
-
-    if not order_id_raw:
+    if not (session_object.get("metadata", {}) or {}).get("order_id"):
         return {"ok": True, "ignored": True}
 
     try:
-        order_id = int(order_id_raw)
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="Invalid order_id in metadata") from None
-
-    try:
+        order_id = validate_completed_checkout_session(db, session_object)
         mark_order_paid_after_checkout(db, order_id=order_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

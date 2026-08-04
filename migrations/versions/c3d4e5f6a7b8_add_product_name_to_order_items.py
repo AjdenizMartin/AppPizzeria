@@ -19,6 +19,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     bind = op.get_bind()
+    is_sqlite = bind.dialect.name == "sqlite"
     inspector = sa.inspect(bind)
     columns = {column["name"] for column in inspector.get_columns("order_items")}
     if "product_name" not in columns:
@@ -44,7 +45,7 @@ def upgrade() -> None:
         """
     )
 
-    if "product_name" not in columns:
+    if "product_name" not in columns and not is_sqlite:
         op.alter_column(
             "order_items",
             "product_name",

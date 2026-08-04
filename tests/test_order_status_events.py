@@ -67,7 +67,9 @@ def test_tracking_does_not_expose_internal_fields(client, db_session: Session):
     product = _create_product(db_session)
     created = client.post("/orders", json=_payload(product.id))
     order_id = created.json()["order_id"]
-    tracking = client.get(f"/orders/{order_id}/tracking?email=ana@example.com")
+    tracking = client.post(
+        f"/orders/{order_id}/tracking", json={"email": "ana@example.com"}
+    )
     assert tracking.status_code == 200
     assert tracking.json()["status_events"]
     first = tracking.json()["status_events"][0]

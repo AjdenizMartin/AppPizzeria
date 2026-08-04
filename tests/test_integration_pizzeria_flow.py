@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from app.database import models
 
@@ -62,6 +63,7 @@ def test_full_real_flow_card_checkout_to_delivered_and_reports(client, db_sessio
     created = client.post("/orders", json=_order_payload(product.id))
     assert created.status_code == 201
     order_id = created.json()["order_id"]
+    amount_total = int(round(created.json()["total"] * 100))
 
     def fake_checkout_create(**kwargs):
         class FakeSession:
@@ -77,13 +79,21 @@ def test_full_real_flow_card_checkout_to_delivered_and_reports(client, db_sessio
     def fake_construct_event(payload, signature):
         return {
             "type": "checkout.session.completed",
-            "data": {"object": {"metadata": {"order_id": str(order_id)}}},
+            "data": {
+                "object": {
+                    "metadata": {"order_id": str(order_id)},
+                    "client_reference_id": str(order_id),
+                    "payment_status": "paid",
+                    "currency": "eur",
+                    "amount_total": amount_total,
+                }
+            },
         }
 
     monkeypatch.setattr("app.routers.payments.construct_webhook_event", fake_construct_event)
     webhook = client.post(
         "/stripe/webhook",
-        data=b"{}",
+        content=b"{}",
         headers={"Stripe-Signature": "test-signature"},
     )
     assert webhook.status_code == 200
@@ -95,12 +105,18 @@ def test_full_real_flow_card_checkout_to_delivered_and_reports(client, db_sessio
     assert len(order.print_jobs) == 1
     assert order.print_jobs[0].status == "pending"
 
-    ok_tracking = client.get(f"/orders/{order_id}/tracking?email=ana@example.com")
+    ok_tracking = client.post(
+        f"/orders/{order_id}/tracking", json={"email": "ana@example.com"}
+    )
     assert ok_tracking.status_code == 200
     assert ok_tracking.json()["status"] == "accepted"
-    ok_tracking_phone = client.get(f"/orders/{order_id}/tracking?phone=0899730419")
+    ok_tracking_phone = client.post(
+        f"/orders/{order_id}/tracking", json={"phone": "0899730419"}
+    )
     assert ok_tracking_phone.status_code == 200
-    denied_tracking = client.get(f"/orders/{order_id}/tracking?email=wrong@example.com")
+    denied_tracking = client.post(
+        f"/orders/{order_id}/tracking", json={"email": "wrong@example.com"}
+    )
     assert denied_tracking.status_code == 404
 
     to_printing = client.patch(
@@ -121,12 +137,15 @@ def test_full_real_flow_card_checkout_to_delivered_and_reports(client, db_sessio
         headers=admin_headers,
     )
     assert to_ready.status_code == 200
-    tracking_ready = client.get(f"/orders/{order_id}/tracking?email=ana@example.com")
+    tracking_ready = client.post(
+        f"/orders/{order_id}/tracking", json={"email": "ana@example.com"}
+    )
     assert tracking_ready.status_code == 200
     assert tracking_ready.json()["status"] == "ready"
 
+    report_date = datetime.now(ZoneInfo("Europe/Dublin")).date().isoformat()
     report = client.get(
-        f"/admin/reports/sales?date={datetime.now(UTC).date().isoformat()}",
+        f"/admin/reports/sales?date={report_date}",
         headers=admin_headers,
     )
     assert report.status_code == 200
@@ -140,7 +159,7 @@ def test_full_real_flow_card_checkout_to_delivered_and_reports(client, db_sessio
     assert delivered.status_code == 200
 
     report_after = client.get(
-        f"/admin/reports/sales?date={datetime.now(UTC).date().isoformat()}",
+        f"/admin/reports/sales?date={report_date}",
         headers=admin_headers,
     )
     assert report_after.status_code == 200
@@ -217,16 +236,34 @@ def test_negative_cases_and_duplicate_webhook_idempotency(client, db_session, mo
     valid = client.post("/orders", json=_order_payload(cheap.id, quantity=5))
     assert valid.status_code == 201
     order_id = valid.json()["order_id"]
+    amount_total = int(round(valid.json()["total"] * 100))
+    sent_emails = []
+
+    def fake_confirmation_email(db, order, *, payment_method):
+        sent_emails.append((order.id, payment_method))
+        return True
 
     def fake_construct_event(payload, signature):
         return {
             "type": "checkout.session.completed",
-            "data": {"object": {"metadata": {"order_id": str(order_id)}}},
+            "data": {
+                "object": {
+                    "metadata": {"order_id": str(order_id)},
+                    "client_reference_id": str(order_id),
+                    "payment_status": "paid",
+                    "currency": "eur",
+                    "amount_total": amount_total,
+                }
+            },
         }
 
     monkeypatch.setattr("app.routers.payments.construct_webhook_event", fake_construct_event)
-    first = client.post("/stripe/webhook", data=b"{}", headers={"Stripe-Signature": "sig"})
-    second = client.post("/stripe/webhook", data=b"{}", headers={"Stripe-Signature": "sig"})
+    monkeypatch.setattr(
+        "app.services.order_service.send_order_confirmation_email",
+        fake_confirmation_email,
+    )
+    first = client.post("/stripe/webhook", content=b"{}", headers={"Stripe-Signature": "sig"})
+    second = client.post("/stripe/webhook", content=b"{}", headers={"Stripe-Signature": "sig"})
     assert first.status_code == 200
     assert second.status_code == 200
 
@@ -240,3 +277,4 @@ def test_negative_cases_and_duplicate_webhook_idempotency(client, db_session, mo
         if evt.new_status == "accepted" and evt.source == "stripe"
     ]
     assert len(stripe_events) == 1
+    assert sent_emails == [(order_id, "card")]

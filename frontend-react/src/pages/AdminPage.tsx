@@ -4,8 +4,8 @@ import { AxiosError } from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { MENU_CATEGORIES, ORDER_STATUS_TRANSITIONS } from '../constants/catalog';
 import { useAuth } from '../hooks/useAuth';
-import { buildApiUrl, observabilityService, orderService, productService, reportsService, restaurantService } from '../services/api';
-import type { AuditEventsResponse, MetricsResponse, OpeningHour, OpsStatusResponse, Order, Product, RestaurantSettingsAdmin, SalesReportResponse } from '../types';
+import { authService, buildApiUrl, observabilityService, orderService, productService, reportsService, restaurantService } from '../services/api';
+import type { AuditEventsResponse, MetricsResponse, OpeningHour, OpsStatusResponse, Order, Product, RestaurantSettingsAdmin, SalesReportResponse, User } from '../types';
 
 const STATUS_COLORS: Record<string, string> = {
   created: 'bg-gray-100 text-gray-800',
@@ -141,7 +141,7 @@ function normalizeEventStatus(event: { new_status?: string; status?: string }) {
 
 export function AdminPage() {
   const navigate = useNavigate();
-  const { isAdmin, loading: authLoading, role } = useAuth();
+  const { user, isAdmin, loading: authLoading, role } = useAuth();
   const canManageOrders = role === 'owner' || role === 'manager' || role === 'staff';
   const canManageProducts = role === 'owner' || role === 'manager';
   const canSeeReports = role === 'owner' || role === 'manager';
@@ -174,6 +174,8 @@ export function AdminPage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
   const [openingHours, setOpeningHours] = useState<OpeningHour[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [userMessage, setUserMessage] = useState('');
 
   const fetchOrders = useCallback(
     async (nextOffset = 0, append = false) => {
@@ -195,15 +197,16 @@ export function AdminPage() {
 
   const fetchDashboard = useCallback(async () => {
     try {
-      const [metricsData, productsData] = await Promise.all([
+      const [metricsData, opsData, productsData, eventsData, settingsData, hoursData, usersData] = await Promise.all([
         observabilityService.getMetrics(),
-        productService.getAdminAll(true),
-      ]);
-      const [opsData, eventsData, settingsData, hoursData] = await Promise.all([
         observabilityService.getOpsStatus(),
-        observabilityService.getAuditEvents(undefined, 10),
-        restaurantService.getAdminSettings(),
-        restaurantService.getOpeningHours(),
+        canManageProducts ? productService.getAdminAll(true) : Promise.resolve([]),
+        role === 'owner'
+          ? observabilityService.getAuditEvents(undefined, 10)
+          : Promise.resolve(null),
+        canManageSettings ? restaurantService.getAdminSettings() : Promise.resolve(null),
+        canManageSettings ? restaurantService.getOpeningHours() : Promise.resolve([]),
+        role === 'owner' ? authService.getUsers() : Promise.resolve([]),
       ]);
       await fetchOrders(0, false);
       setMetrics(metricsData);
@@ -212,13 +215,14 @@ export function AdminPage() {
       setRestaurantSettings(settingsData);
       setOpeningHours(hoursData);
       setProducts(productsData);
+      setUsers(usersData);
       setError('');
     } catch (err) {
       setError(formatApiError(err, 'Failed to load dashboard data'));
     } finally {
       setLoading(false);
     }
-  }, [fetchOrders]);
+  }, [canManageProducts, canManageSettings, fetchOrders, role]);
 
   const fetchSalesReport = useCallback(async (targetDate: string) => {
     setSalesLoading(true);
@@ -240,11 +244,13 @@ export function AdminPage() {
     if (!isAdmin) return;
     queueMicrotask(() => {
       void fetchDashboard();
-      void fetchSalesReport(reportDate);
+      if (canSeeReports) {
+        void fetchSalesReport(reportDate);
+      }
     });
     const interval = setInterval(fetchDashboard, 30000);
     return () => clearInterval(interval);
-  }, [isAdmin, fetchDashboard, fetchSalesReport, reportDate]);
+  }, [isAdmin, canSeeReports, fetchDashboard, fetchSalesReport, reportDate]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -269,13 +275,24 @@ export function AdminPage() {
     setEditingProductId(null);
   }, []);
 
-  const handleStatusChange = async (orderId: number, newStatus: string) => {
+  const handleStatusChange = async (order: Order, newStatus: string) => {
+    if (
+      newStatus === 'cancelled' &&
+      order.payment_method === 'card' &&
+      !['created', 'pending'].includes(order.status) &&
+      !window.confirm(
+        'This action does not issue a Stripe refund. Confirm only after refunding the payment ' +
+          'in the Stripe Dashboard.'
+      )
+    ) {
+      return;
+    }
     try {
-      await orderService.updateStatus(orderId, newStatus);
+      await orderService.updateStatus(order.id, newStatus);
       await fetchOrders(offset, false);
       setError('');
     } catch (err) {
-      setError(formatApiError(err, `Invalid transition for order #${orderId}.`));
+      setError(formatApiError(err, `Invalid transition for order #${order.id}.`));
     }
   };
 
@@ -392,6 +409,17 @@ export function AdminPage() {
     }
   };
 
+  const handleUserRoleChange = async (userId: number, nextRole: User['role']) => {
+    setUserMessage('');
+    try {
+      const updated = await authService.updateUserRole(userId, nextRole);
+      setUsers((current) => current.map((entry) => (entry.id === userId ? updated : entry)));
+      setUserMessage(`Role updated for ${updated.email}.`);
+    } catch (err) {
+      setUserMessage(formatApiError(err, 'Could not update user role'));
+    }
+  };
+
 
   if (authLoading || loading) {
     return (
@@ -420,9 +448,11 @@ export function AdminPage() {
             <button onClick={fetchDashboard} className="rounded-xl bg-white/15 hover:bg-white/20 px-4 py-3 text-sm font-semibold">
               Refresh dashboard
             </button>
-            <button onClick={handleResetMetrics} className="rounded-xl border border-white/20 bg-black/15 hover:bg-black/25 px-4 py-3 text-sm font-semibold">
-              Reset metrics
-            </button>
+            {role === 'owner' && (
+              <button onClick={handleResetMetrics} className="rounded-xl border border-white/20 bg-black/15 hover:bg-black/25 px-4 py-3 text-sm font-semibold">
+                Reset metrics
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -522,6 +552,37 @@ export function AdminPage() {
           </div>
           <button onClick={handleOpeningHoursSave} className="rounded-xl border px-4 py-2 text-sm font-semibold hover:bg-gray-50 dark:hover:bg-slate-800 dark:bg-slate-800">Save opening hours</button>
         </div>
+      </section>}
+
+      {role === 'owner' && <section className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 p-6 space-y-4">
+        <div>
+          <h2 className="text-2xl font-bold">Users and permissions</h2>
+          <p className="text-sm text-gray-500 dark:text-slate-400">
+            Owners manage everything, managers handle products and reports, and staff handle orders.
+          </p>
+        </div>
+        <div className="space-y-2">
+          {users.map((entry) => (
+            <div key={entry.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border p-3">
+              <div>
+                <p className="font-medium">{entry.full_name || entry.email}</p>
+                <p className="text-xs text-gray-500 dark:text-slate-400">{entry.email}</p>
+              </div>
+              <select
+                value={entry.role}
+                disabled={entry.id === user?.id}
+                onChange={(event) => void handleUserRoleChange(entry.id, event.target.value as User['role'])}
+                className="rounded-xl border px-3 py-2 text-sm disabled:opacity-50"
+              >
+                <option value="owner">owner</option>
+                <option value="manager">manager</option>
+                <option value="staff">staff</option>
+                <option value="customer">customer</option>
+              </select>
+            </div>
+          ))}
+        </div>
+        {userMessage && <p className="rounded-xl bg-amber-50 text-amber-800 p-3 text-sm">{userMessage}</p>}
       </section>}
 
       {canSeeReports && <section className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 p-6 space-y-4">
@@ -722,7 +783,7 @@ export function AdminPage() {
                     <div className="flex flex-wrap gap-2 items-center">
                       <select
                         value={currentStatus}
-                        onChange={(event) => handleStatusChange(order.id, event.target.value)}
+                        onChange={(event) => handleStatusChange(order, event.target.value)}
                         className="rounded-xl border px-4 py-2 text-sm"
                       >
                         {allowedStatuses.map((status, index) => (

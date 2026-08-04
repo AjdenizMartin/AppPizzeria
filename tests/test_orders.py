@@ -64,8 +64,43 @@ def test_create_order_rejects_empty_items(client):
         },
     )
 
-    assert response.status_code == 400
-    assert response.json() == {"detail": "No items provided"}
+    assert response.status_code == 422
+
+
+def test_create_order_rejects_missing_or_archived_product(client, db_session: Session):
+    active = models.Product(
+        name="Active",
+        price=10,
+        category="Pizzas",
+        description="x",
+    )
+    archived = models.Product(
+        name="Archived",
+        price=10,
+        category="Pizzas",
+        description="x",
+        is_active=False,
+        is_available=True,
+    )
+    db_session.add_all([active, archived])
+    db_session.commit()
+
+    missing = client.post(
+        "/orders",
+        json={
+            **_order_payload(active.id),
+            "items": [
+                {"product_id": active.id, "quantity": 1, "extras": ""},
+                {"product_id": 999999, "quantity": 1, "extras": ""},
+            ],
+        },
+    )
+    inactive = client.post("/orders", json=_order_payload(archived.id))
+
+    assert missing.status_code == 400
+    assert "not found" in missing.json()["detail"].lower()
+    assert inactive.status_code == 400
+    assert db_session.query(models.Order).count() == 0
 
 
 def test_admin_can_progress_order_and_enqueue_print_job(
@@ -209,6 +244,33 @@ def test_cash_checkout_survives_confirmation_email_failure(
     assert latest_order["print_jobs"][0]["status"] == "pending"
 
 
+def test_cash_checkout_rolls_back_if_print_job_cannot_be_created(
+    client, db_session: Session, monkeypatch
+):
+    product = models.Product(
+        name="Atomic Cash Pizza",
+        price=11.0,
+        category="Pizzas",
+        description="Cash order item",
+    )
+    db_session.add(product)
+    db_session.commit()
+
+    def broken_enqueue(*args, **kwargs):
+        raise RuntimeError("print queue unavailable")
+
+    monkeypatch.setattr("app.services.order_service.enqueue_print_job", broken_enqueue)
+
+    response = client.post(
+        "/orders/cash-checkout",
+        json={**_order_payload(product.id), "payment_method": "cash"},
+    )
+
+    assert response.status_code == 500
+    db_session.expire_all()
+    assert db_session.query(models.Order).count() == 0
+
+
 def test_create_order_with_authenticated_user_stores_customer_email(client, db_session: Session):
     register_response = client.post(
         "/auth/register",
@@ -332,16 +394,22 @@ def test_tracking_works_with_email_and_phone(client, db_session: Session):
     create = client.post("/orders", json=_order_payload(product.id))
     order_id = create.json()["order_id"]
 
-    email_response = client.get(f"/orders/{order_id}/tracking?email=client@example.com")
+    email_response = client.post(
+        f"/orders/{order_id}/tracking", json={"email": "client@example.com"}
+    )
     assert email_response.status_code == 200
     assert email_response.json()["id"] == order_id
     assert email_response.json()["items"][0]["extras"] == ""
 
-    phone_response = client.get(f"/orders/{order_id}/tracking?phone=0899730419")
+    phone_response = client.post(
+        f"/orders/{order_id}/tracking", json={"phone": "0899730419"}
+    )
     assert phone_response.status_code == 200
     assert phone_response.json()["id"] == order_id
 
-    denied = client.get(f"/orders/{order_id}/tracking?email=wrong@example.com")
+    denied = client.post(
+        f"/orders/{order_id}/tracking", json={"email": "wrong@example.com"}
+    )
     assert denied.status_code == 404
 
 

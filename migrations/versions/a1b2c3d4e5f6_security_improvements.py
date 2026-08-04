@@ -19,6 +19,11 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     op.create_index("ix_orders_status", "orders", ["status"], unique=False)
 
+    # SQLite cannot execute ALTER COLUMN directly. Its schema is normalized
+    # later with a batch migration, while PostgreSQL applies these changes here.
+    if op.get_bind().dialect.name == "sqlite":
+        return
+
     op.alter_column("products", "name", existing_type=sa.String(), type_=sa.String(200))
     op.alter_column("products", "category", existing_type=sa.String(), type_=sa.String(100))
     op.alter_column(
@@ -79,6 +84,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_orders_status", table_name="orders")
+
+    if op.get_bind().dialect.name == "sqlite":
+        return
 
     op.alter_column("products", "name", existing_type=sa.String(200), type_=sa.String())
     op.alter_column(

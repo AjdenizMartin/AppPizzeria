@@ -1,6 +1,9 @@
 #!/usr/bin/env sh
 set -eu
 
+echo "[start] validating deployment configuration..."
+python scripts/validate_predeploy.py
+
 echo "[start] running Alembic migrations..."
 alembic upgrade head
 

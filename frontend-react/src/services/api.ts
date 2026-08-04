@@ -111,6 +111,19 @@ export const authService = {
   logout(): void {
     localStorage.removeItem('pizzeria_auth_token');
   },
+
+  async getUsers(): Promise<User[]> {
+    const { data } = await api.get<User[]>('/auth/admin/users');
+    return data;
+  },
+
+  async updateUserRole(
+    userId: number,
+    role: User['role']
+  ): Promise<User> {
+    const { data } = await api.patch<User>(`/auth/admin/users/${userId}/role`, { role });
+    return data;
+  },
 };
 
 export const productService = {
@@ -235,14 +248,7 @@ export const orderService = {
     orderId: number,
     query: { email?: string; phone?: string }
   ): Promise<Order> {
-    const params = new URLSearchParams();
-    if (query.email) {
-      params.set('email', query.email);
-    }
-    if (query.phone) {
-      params.set('phone', query.phone);
-    }
-    const { data } = await api.get<Order>(`/orders/${orderId}/tracking?${params.toString()}`);
+    const { data } = await api.post<Order>(`/orders/${orderId}/tracking`, query);
     return data;
   },
 };

@@ -148,6 +148,40 @@ def test_daily_report_empty_day_returns_zeros(client, admin_auth_headers):
     assert data["top_products"] == []
 
 
+def test_daily_report_uses_restaurant_timezone_boundaries(
+    client, db_session, admin_auth_headers
+):
+    _mk_order(
+        db_session,
+        order_id=20,
+        status="accepted",
+        payment_method="cash",
+        total=10,
+        created_at=datetime(2026, 5, 3, 23, 30, tzinfo=UTC),
+        item_name="Late local pizza",
+        item_qty=1,
+        item_price=10,
+    )
+    _mk_order(
+        db_session,
+        order_id=21,
+        status="accepted",
+        payment_method="cash",
+        total=20,
+        created_at=datetime(2026, 5, 4, 23, 30, tzinfo=UTC),
+        item_name="Next local day pizza",
+        item_qty=1,
+        item_price=20,
+    )
+    db_session.commit()
+
+    response = client.get("/admin/reports/sales?date=2026-05-04", headers=admin_auth_headers)
+
+    assert response.status_code == 200
+    assert response.json()["total_orders"] == 1
+    assert response.json()["revenue_total"] == 10.0
+
+
 def test_non_admin_cannot_access_sales_report(client):
     response = client.get("/admin/reports/sales?date=2026-05-04")
     assert response.status_code == 401

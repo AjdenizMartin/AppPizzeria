@@ -62,12 +62,12 @@ def _send_order_email_safely(
     return sent
 
 
-def create_order(
+def _build_order(
     db: Session,
     payload: OrderCreate,
     *,
     current_user: models.User | None = None,
-) -> dict[str, Decimal | int | str]:
+) -> models.Order:
     if not payload.items:
         raise ValueError("No items provided")
 
@@ -93,77 +93,80 @@ def create_order(
         delivery_city = ""
         delivery_postal_code = ""
 
+    settings = get_or_create_settings(db)
+    open_status = is_restaurant_open(db)
+    if not open_status["is_open"]:
+        raise ValueError(open_status["message"])
+    if not settings.is_accepting_orders:
+        raise ValueError("Orders are currently paused by the restaurant")
+    order = models.Order(
+        status="created",
+        total_price=Decimal("0"),
+        user_id=current_user.id if current_user else None,
+        customer_name=customer_name,
+        customer_email=customer_email,
+        customer_phone=customer_phone,
+        delivery_address=delivery_address,
+        delivery_city=delivery_city,
+        delivery_postal_code=delivery_postal_code,
+        delivery_notes=delivery_notes or None,
+        fulfillment_method=fulfillment_method,
+        payment_method=payload.payment_method,
+        delivery_fee=(
+            Decimal(str(settings.delivery_fee))
+            if fulfillment_method == "delivery"
+            else Decimal("0")
+        ),
+    )
+    db.add(order)
+    db.flush()
+
+    total = Decimal("0")
+    for item in payload.items:
+        product = db.get(models.Product, item.product_id)
+
+        if product is None:
+            raise ValueError(f"Product #{item.product_id} was not found")
+        if not product.is_active or not product.is_available:
+            raise ValueError(f"Product '{product.name}' is sold out")
+
+        total += Decimal(str(product.price)) * item.quantity
+        db.add(
+            models.OrderItem(
+                order_id=order.id,
+                product_id=product.id,
+                product_name=product.name,
+                quantity=item.quantity,
+                price=product.price,
+                extras=item.extras,
+            )
+        )
+
+    if total < Decimal(str(settings.minimum_order_amount)):
+        raise ValueError(
+            f"Minimum order amount is EUR {float(settings.minimum_order_amount):.2f}"
+        )
+
+    order.total_price = total + Decimal(str(order.delivery_fee))
+    add_status_event(
+        db,
+        order=order,
+        old_status=None,
+        new_status="created",
+        source="customer",
+        changed_by_user_id=current_user.id if current_user else None,
+    )
+    return order
+
+
+def create_order(
+    db: Session,
+    payload: OrderCreate,
+    *,
+    current_user: models.User | None = None,
+) -> dict[str, Decimal | int | str]:
     try:
-        settings = get_or_create_settings(db)
-        open_status = is_restaurant_open(db)
-        if not open_status["is_open"]:
-            raise ValueError(open_status["message"])
-        if not settings.is_accepting_orders:
-            raise ValueError("Orders are currently paused by the restaurant")
-        order = models.Order(
-            status="created",
-            total_price=Decimal("0"),
-            user_id=current_user.id if current_user else None,
-            customer_name=customer_name,
-            customer_email=customer_email,
-            customer_phone=customer_phone,
-            delivery_address=delivery_address,
-            delivery_city=delivery_city,
-            delivery_postal_code=delivery_postal_code,
-            delivery_notes=delivery_notes or None,
-            fulfillment_method=fulfillment_method,
-            payment_method=payload.payment_method,
-            delivery_fee=(
-                Decimal(str(settings.delivery_fee))
-                if fulfillment_method == "delivery"
-                else Decimal("0")
-            ),
-        )
-        db.add(order)
-        db.flush()
-
-        total = Decimal("0")
-        created_items = 0
-
-        for item in payload.items:
-            product = db.get(models.Product, item.product_id)
-
-            if product is None:
-                continue
-            if not product.is_available:
-                raise ValueError(f"Product '{product.name}' is sold out")
-
-            total += Decimal(str(product.price)) * item.quantity
-            created_items += 1
-
-            db.add(
-                models.OrderItem(
-                    order_id=order.id,
-                    product_id=product.id,
-                    product_name=product.name,
-                    quantity=item.quantity,
-                    price=product.price,
-                    extras=item.extras,
-                )
-            )
-
-        if created_items == 0:
-            raise ValueError("No valid products found")
-
-        if total < Decimal(str(settings.minimum_order_amount)):
-            raise ValueError(
-                f"Minimum order amount is EUR {float(settings.minimum_order_amount):.2f}"
-            )
-
-        order.total_price = total + Decimal(str(order.delivery_fee))
-        add_status_event(
-            db,
-            order=order,
-            old_status=None,
-            new_status="created",
-            source="customer",
-            changed_by_user_id=current_user.id if current_user else None,
-        )
+        order = _build_order(db, payload, current_user=current_user)
         db.commit()
         db.refresh(order)
     except Exception:
@@ -180,13 +183,8 @@ def create_cash_checkout_order(
     current_user: models.User | None = None,
 ) -> dict[str, float | int | str]:
     cash_payload = payload.model_copy(update={"payment_method": "cash"})
-    order_data = create_order(db, cash_payload, current_user=current_user)
     try:
-        order = get_order_with_details(db, int(order_data["order_id"]))
-
-        if order is None:
-            raise LookupError("Order not found after creation")
-
+        order = _build_order(db, cash_payload, current_user=current_user)
         order.status = "accepted"
         add_status_event(
             db,
@@ -227,7 +225,7 @@ def mark_order_paid_after_checkout(db: Session, *, order_id: int) -> models.Orde
         raise LookupError("Order not found")
 
     current_status = (order.status or "created").lower()
-    if current_status in {"printing", "printed", "ready", "delivered"}:
+    if current_status in {"accepted", "printing", "printed", "ready", "delivered"}:
         return order
 
     if current_status == "cancelled":
@@ -301,6 +299,8 @@ def get_order_for_tracking(
     normalized_phone = (phone or "").strip()
     if not normalized_email and not normalized_phone:
         raise ValueError("Email or phone is required")
+    if normalized_phone and len(normalized_phone) < 6:
+        raise ValueError("Phone must contain at least 6 characters")
 
     email_match = bool(
         normalized_email and (order.customer_email or "").lower() == normalized_email

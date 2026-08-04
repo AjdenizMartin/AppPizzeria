@@ -74,6 +74,16 @@ def test_owner_can_access_everything(client, admin_auth_headers):
     assert client.get("/admin/restaurant/settings", headers=admin_auth_headers).status_code == 200
 
 
+def test_last_owner_cannot_be_demoted(client, admin_auth_headers):
+    response = client.patch(
+        "/auth/admin/users/1/role",
+        json={"role": "customer"},
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 400
+    assert "last owner" in response.json()["detail"].lower()
+
+
 def test_legacy_admin_keeps_access(client, db_session):
     legacy = models.User(email="legacy@example.com", hashed_password="x", is_admin=True, role="")
     db_session.add(legacy)

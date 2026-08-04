@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_db, require_owner
@@ -55,7 +55,10 @@ def patch_admin_restaurant_settings(
     db: Session = Depends(get_db),
     _current_admin=Depends(require_owner),
 ):
-    return update_settings(db, payload=payload.model_dump())
+    return update_settings(
+        db,
+        payload=payload.model_dump(exclude_unset=True, exclude_none=True),
+    )
 
 
 @router.get("/admin/restaurant/opening-hours", response_model=list[OpeningHourRead])
@@ -72,7 +75,10 @@ def put_admin_opening_hours(
     db: Session = Depends(get_db),
     _current_admin=Depends(require_owner),
 ):
-    return replace_opening_hours(db, payload=[item.model_dump() for item in payload])
+    try:
+        return replace_opening_hours(db, payload=[item.model_dump() for item in payload])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.patch("/admin/restaurant/temporary-closure", response_model=RestaurantSettingsAdminRead)

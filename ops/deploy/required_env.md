@@ -20,6 +20,11 @@ Use different values per environment.
 - `ADMIN_EMAILS`
 - `PRINT_AGENT_KEY`
 - `PRINT_JOB_MAX_ATTEMPTS`
+- `PRINT_JOB_LOCK_TIMEOUT_SECONDS`
+- `PRODUCT_IMAGES_DIR` (persistent mounted volume, recommended: `/data/product-images`)
+
+`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` are temporary values used only by
+`scripts/bootstrap_admin.py`; never keep the password configured after initial provisioning.
 
 ## Stripe
 

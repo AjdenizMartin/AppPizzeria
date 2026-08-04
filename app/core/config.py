@@ -1,13 +1,20 @@
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
 
-load_dotenv(override=True)
+load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 STATIC_DIR = BASE_DIR / "app" / "static"
-PRODUCT_IMAGES_DIR = STATIC_DIR / "images"
+_product_images_dir = (os.getenv("PRODUCT_IMAGES_DIR") or "").strip()
+PRODUCT_IMAGES_DIR_CONFIGURED = bool(_product_images_dir)
+PRODUCT_IMAGES_DIR = (
+    Path(_product_images_dir).expanduser().resolve()
+    if _product_images_dir
+    else STATIC_DIR / "images"
+)
 
 _frontend_dist_dir = BASE_DIR / "frontend-react" / "dist"
 FRONTEND_DIR = (
@@ -19,6 +26,11 @@ FRONTEND_DIR = (
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./pizzeria.db").strip()
 FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://127.0.0.1:5173").rstrip("/")
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+MANAGED_DEPLOYMENT = bool(
+    (os.getenv("RAILWAY_ENVIRONMENT") or "").strip()
+    or (os.getenv("RAILWAY_PROJECT_ID") or "").strip()
+)
+RESTAURANT_TIMEZONE = os.getenv("RESTAURANT_TIMEZONE", "Europe/Dublin").strip()
 AUTO_CREATE_TABLES = os.getenv("AUTO_CREATE_TABLES", "true").strip().lower() in {
     "1",
     "true",
@@ -32,6 +44,7 @@ STRIPE_KEY = (os.getenv("STRIPE_KEY") or "").strip()
 STRIPE_WEBHOOK_SECRET = (os.getenv("STRIPE_WEBHOOK_SECRET") or "").strip()
 PRINT_AGENT_KEY = (os.getenv("PRINT_AGENT_KEY") or "").strip()
 PRINT_JOB_MAX_ATTEMPTS = int(os.getenv("PRINT_JOB_MAX_ATTEMPTS", "3"))
+PRINT_JOB_LOCK_TIMEOUT_SECONDS = int(os.getenv("PRINT_JOB_LOCK_TIMEOUT_SECONDS", "120"))
 PRINT_FAILURE_ALERT_THRESHOLD = int(os.getenv("PRINT_FAILURE_ALERT_THRESHOLD", "3"))
 ERROR_RATE_ALERT_THRESHOLD = float(os.getenv("ERROR_RATE_ALERT_THRESHOLD", "5.0"))
 CRITICAL_EVENTS_HISTORY_LIMIT = int(os.getenv("CRITICAL_EVENTS_HISTORY_LIMIT", "100"))
@@ -66,30 +79,56 @@ if not CORS_ORIGINS:
 
 DEFAULT_SECRET_KEY = "dev-secret-key-change-me"
 
+try:
+    ZoneInfo(RESTAURANT_TIMEZONE)
+except ZoneInfoNotFoundError as exc:
+    raise RuntimeError(f"Invalid RESTAURANT_TIMEZONE: {RESTAURANT_TIMEZONE}") from exc
 
-def validate_production_config() -> None:
-    if APP_ENV != "production":
+
+def validate_deployment_config() -> None:
+    if MANAGED_DEPLOYMENT and APP_ENV not in {"staging", "production"}:
+        raise RuntimeError(
+            "Unsafe managed deployment: APP_ENV must be 'staging' or 'production'"
+        )
+    if APP_ENV not in {"staging", "production"}:
         return
 
     errors: list[str] = []
     if AUTO_CREATE_TABLES:
-        errors.append("AUTO_CREATE_TABLES must be false in production")
-    if not SECRET_KEY or SECRET_KEY == DEFAULT_SECRET_KEY:
-        errors.append("SECRET_KEY must be set to a non-default value in production")
-    if not STRIPE_KEY:
-        errors.append("STRIPE_KEY is required in production")
-    if not STRIPE_WEBHOOK_SECRET:
-        errors.append("STRIPE_WEBHOOK_SECRET is required in production")
-    if not PRINT_AGENT_KEY:
-        errors.append("PRINT_AGENT_KEY is required in production")
-    if DATABASE_URL.startswith("sqlite"):
-        errors.append("DATABASE_URL must not use sqlite in production")
-    if FRONTEND_BASE_URL.startswith("http://127.0.0.1") or FRONTEND_BASE_URL.startswith(
-        "http://localhost"
+        errors.append(f"AUTO_CREATE_TABLES must be false in {APP_ENV}")
+    if not SECRET_KEY or SECRET_KEY == DEFAULT_SECRET_KEY or len(SECRET_KEY) < 32:
+        errors.append("SECRET_KEY must be a non-default value of at least 32 characters")
+    if APP_ENV == "production" and not STRIPE_KEY.startswith("sk_live_"):
+        errors.append("STRIPE_KEY must be a live secret key in production")
+    if APP_ENV == "staging" and not STRIPE_KEY.startswith("sk_test_"):
+        errors.append("STRIPE_KEY must be a test secret key in staging")
+    if not STRIPE_WEBHOOK_SECRET.startswith("whsec_"):
+        errors.append(f"STRIPE_WEBHOOK_SECRET must be configured in {APP_ENV}")
+    if len(PRINT_AGENT_KEY) < 32:
+        errors.append("PRINT_AGENT_KEY must contain at least 32 characters")
+    if not DATABASE_URL.startswith(("postgresql://", "postgres://")):
+        errors.append(f"DATABASE_URL must use PostgreSQL in {APP_ENV}")
+    if not FRONTEND_BASE_URL.startswith("https://"):
+        errors.append(f"FRONTEND_BASE_URL must use HTTPS in {APP_ENV}")
+    if not CORS_ORIGINS or any(
+        origin == "*" or not origin.startswith("https://") for origin in CORS_ORIGINS
     ):
-        errors.append("FRONTEND_BASE_URL must not be localhost in production")
-    if any(origin.strip() == "*" for origin in CORS_ORIGINS):
-        errors.append("CORS_ORIGINS must not contain wildcard '*' in production")
+        errors.append(f"CORS_ORIGINS must contain only explicit HTTPS origins in {APP_ENV}")
+    if not ADMIN_EMAILS:
+        errors.append("ADMIN_EMAILS must contain at least one administrator")
+    if not all([SMTP_HOST, SMTP_USER, SMTP_PASSWORD, SMTP_FROM_EMAIL]):
+        errors.append(f"SMTP must be fully configured in {APP_ENV}")
+    if not SMTP_USE_TLS:
+        errors.append(f"SMTP_USE_TLS must be enabled in {APP_ENV}")
+    if not PRODUCT_IMAGES_DIR_CONFIGURED:
+        errors.append(
+            "PRODUCT_IMAGES_DIR must point to a persistent mounted volume in deployed environments"
+        )
 
     if errors:
-        raise RuntimeError("Unsafe production configuration: " + "; ".join(errors))
+        raise RuntimeError(f"Unsafe {APP_ENV} configuration: " + "; ".join(errors))
+
+
+def validate_production_config() -> None:
+    """Backward-compatible entry point for deployment configuration validation."""
+    validate_deployment_config()

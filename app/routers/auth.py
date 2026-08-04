@@ -78,7 +78,10 @@ def patch_user_role(
     db: Session = Depends(get_db),
     _owner: User = Depends(require_owner),
 ):
-    updated = update_user_role(db, user_id, payload.role)
+    try:
+        updated = update_user_role(db, user_id, payload.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if updated is None:
         raise HTTPException(status_code=404, detail="User not found")
     return updated

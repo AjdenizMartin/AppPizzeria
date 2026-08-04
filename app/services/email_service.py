@@ -3,6 +3,7 @@ import html
 import logging
 import smtplib
 from email.message import EmailMessage
+from urllib.parse import urlencode
 
 from app.core.config import (
     FRONTEND_BASE_URL,
@@ -55,12 +56,8 @@ def _format_order_lines_html(order: models.Order) -> str:
 
 
 def _tracking_link(order: models.Order) -> str:
-    email = (order.customer_email or "").strip()
-    return (
-        f"{FRONTEND_BASE_URL}/order-tracking?orderId={order.id}&email={email}"
-        if email
-        else f"{FRONTEND_BASE_URL}/order-tracking?orderId={order.id}"
-    )
+    query = {"orderId": str(order.id)}
+    return f"{FRONTEND_BASE_URL}/order-tracking?{urlencode(query)}"
 
 
 def _send_email(*, recipient: str, subject: str, text_body: str, html_body: str) -> bool:
