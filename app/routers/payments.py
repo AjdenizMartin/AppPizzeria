@@ -1,3 +1,5 @@
+import logging
+
 import stripe
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -8,13 +10,18 @@ from app.core.observability import log_business_event
 from app.schemas.payment import CheckoutRequest, CheckoutResponse
 from app.services.order_service import mark_order_paid_after_checkout
 from app.services.stripe_service import (
+    StripeConfigurationError,
     construct_webhook_event,
     create_checkout_for_order,
     validate_completed_checkout_session,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["payments"])
 MAX_STRIPE_WEBHOOK_BYTES = 256 * 1024
+PUBLIC_PAYMENT_ERROR = (
+    "Card payments are temporarily unavailable. Please try again later or choose cash."
+)
 
 
 @router.post("/create-checkout-session", response_model=CheckoutResponse)
@@ -26,19 +33,15 @@ def checkout(payload: CheckoutRequest, request: Request, db: Session = Depends(g
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except StripeConfigurationError as exc:
+        logger.exception("Stripe checkout is unavailable because of server configuration")
+        raise HTTPException(status_code=503, detail=PUBLIC_PAYMENT_ERROR) from exc
     except stripe.error.AuthenticationError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=(
-                "Stripe rejected the configured secret key. "
-                "Update STRIPE_KEY in your .env file."
-            ),
-        ) from exc
+        logger.exception("Stripe authentication failed while creating a checkout session")
+        raise HTTPException(status_code=503, detail=PUBLIC_PAYMENT_ERROR) from exc
     except stripe.error.StripeError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Stripe checkout is temporarily unavailable. Please try again.",
-        ) from exc
+        logger.exception("Stripe failed while creating a checkout session")
+        raise HTTPException(status_code=502, detail=PUBLIC_PAYMENT_ERROR) from exc
 
     log_business_event(
         event="payment_checkout_session_created",

@@ -5,6 +5,7 @@ import logging
 import time
 from decimal import Decimal
 
+import stripe
 from sqlalchemy.orm import Session
 
 from app.database import models
@@ -70,6 +71,53 @@ def test_checkout_fails_if_order_not_found(client):
     response = client.post("/create-checkout-session", json={"order_id": 999999})
     assert response.status_code == 404
     assert response.json() == {"detail": "Order not found"}
+
+
+def test_checkout_hides_stripe_authentication_details(client, monkeypatch, caplog):
+    def reject_checkout(db, *, order_id):
+        raise stripe.error.AuthenticationError(
+            "Invalid API Key provided: sk_test_private_value"
+        )
+
+    monkeypatch.setattr(
+        "app.routers.payments.create_checkout_for_order",
+        reject_checkout,
+    )
+
+    with caplog.at_level(logging.ERROR, logger="app.routers.payments"):
+        response = client.post("/create-checkout-session", json={"order_id": 7})
+
+    assert response.status_code == 503
+    detail = response.json()["detail"]
+    assert detail == (
+        "Card payments are temporarily unavailable. Please try again later or choose cash."
+    )
+    assert "STRIPE_KEY" not in detail
+    assert ".env" not in detail
+    assert "sk_test" not in detail
+    assert "Stripe authentication failed" in caplog.text
+
+
+def test_checkout_hides_stripe_configuration_details(client, monkeypatch):
+    from app.services.stripe_service import StripeConfigurationError
+
+    def reject_checkout(db, *, order_id):
+        raise StripeConfigurationError("STRIPE_KEY is missing from .env")
+
+    monkeypatch.setattr(
+        "app.routers.payments.create_checkout_for_order",
+        reject_checkout,
+    )
+
+    response = client.post("/create-checkout-session", json={"order_id": 7})
+
+    assert response.status_code == 503
+    detail = response.json()["detail"]
+    assert detail == (
+        "Card payments are temporarily unavailable. Please try again later or choose cash."
+    )
+    assert "STRIPE_KEY" not in detail
+    assert ".env" not in detail
 
 
 def test_stripe_webhook_marks_paid_order(client, monkeypatch):

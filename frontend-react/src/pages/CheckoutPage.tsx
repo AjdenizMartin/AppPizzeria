@@ -141,26 +141,11 @@ export function CheckoutPage() {
         localStorage.setItem('pizzeria_pending_order_id', String(order.order_id));
         window.location.href = url;
       }
-    } catch (err: unknown) {
-      let message = 'Checkout failed';
-      if (err && typeof err === 'object' && 'response' in err) {
-        const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
-        if (typeof detail === 'string') {
-          message = detail;
-        } else if (Array.isArray(detail)) {
-          message = detail
-            .map((item) => {
-              if (item && typeof item === 'object' && 'msg' in item) {
-                return String((item as { msg?: string }).msg);
-              }
-              return 'Invalid input field';
-            })
-            .join(' | ');
-        }
-      } else if (err instanceof Error) {
-        message = err.message;
-      }
-      setError(`Payment/checkout error: ${message}. Your cart is still saved, please try again.`);
+    } catch {
+      const message = paymentMethod === 'card'
+        ? 'Card payments are temporarily unavailable. Your basket is still saved. Please try again later or choose cash.'
+        : 'We could not place your order. Your basket is still saved. Please try again.';
+      setError(message);
     } finally {
       setLoading(false);
     }

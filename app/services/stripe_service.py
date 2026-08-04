@@ -13,6 +13,10 @@ logger = logging.getLogger(__name__)
 CENT = Decimal("0.01")
 
 
+class StripeConfigurationError(RuntimeError):
+    """Raised when Stripe cannot be used because server configuration is incomplete."""
+
+
 def _to_cents(value: Decimal | int | float) -> int:
     amount = Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
     return int(amount * 100)
@@ -20,10 +24,10 @@ def _to_cents(value: Decimal | int | float) -> int:
 
 def _configure_stripe() -> None:
     if not STRIPE_KEY:
-        raise ValueError("Stripe API key not found. Check your .env file.")
+        raise StripeConfigurationError("Stripe API key is not configured")
 
     if not STRIPE_KEY.startswith("sk_"):
-        raise ValueError("Stripe API key must be a secret key starting with 'sk_'.")
+        raise StripeConfigurationError("Stripe API key has an invalid format")
 
     stripe.api_key = STRIPE_KEY
 
