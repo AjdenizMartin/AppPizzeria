@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AxiosError } from 'axios';
 import { useNavigate } from 'react-router-dom';
+import { ProductImage } from '../components/ProductImage';
 import { MENU_CATEGORIES, ORDER_STATUS_TRANSITIONS } from '../constants/catalog';
 import { useAuth } from '../hooks/useAuth';
-import { authService, buildApiUrl, observabilityService, orderService, productService, reportsService, restaurantService } from '../services/api';
+import { authService, observabilityService, orderService, productService, reportsService, restaurantService } from '../services/api';
 import type { AuditEventsResponse, MetricsResponse, OpeningHour, OpsStatusResponse, Order, Product, RestaurantSettingsAdmin, SalesReportResponse, User } from '../types';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -19,10 +20,6 @@ const STATUS_COLORS: Record<string, string> = {
   cancelled: 'bg-stone-100 text-stone-800',
   pending: 'bg-slate-100 text-slate-800',
 };
-
-const PLACEHOLDER_IMAGE = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" fill="%23f4ede2"><rect width="400" height="300"/><text x="50%" y="50%" font-family="Arial" font-size="24" fill="%235f4336" text-anchor="middle" dy=".3em">Pizzeria</text></svg>'
-);
 
 const ALERT_THRESHOLDS = {
   createdUnpaidMinutes: 15,
@@ -892,7 +889,13 @@ export function AdminPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {visibleProducts.map((product) => (
                 <article key={product.id} className="overflow-hidden rounded-2xl border">
-                  <img src={product.image_url ? buildApiUrl(product.image_url) : PLACEHOLDER_IMAGE} alt={product.name} className="h-40 w-full object-cover" onError={(event) => { event.currentTarget.src = PLACEHOLDER_IMAGE; }} />
+                  <ProductImage
+                    src={product.image_url}
+                    alt={product.name}
+                    name={product.name}
+                    category={product.category}
+                    className="h-40 w-full object-cover"
+                  />
                   <div className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-4">
                       <div>
